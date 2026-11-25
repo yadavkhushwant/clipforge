@@ -1,0 +1,323 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:clipforge/core/interfaces/highlight_detector.dart';
+import 'package:clipforge/core/interfaces/slm_runtime.dart';
+import 'package:clipforge/core/interfaces/youtube_source.dart';
+import 'package:clipforge/core/models/remote_config_dto.dart';
+import 'package:clipforge/features/highlights/mode_b/device_capability_checker.dart';
+import 'package:clipforge/features/highlights/mode_b/slm_detector.dart';
+import 'package:clipforge/features/highlights/mode_b/slm_highlight_schema.dart';
+import 'package:clipforge/features/highlights/mode_b/slm_model_manager.dart';
+import 'package:clipforge/features/highlights/mode_b/transcript_chunker.dart';
+import 'package:clipforge/features/ingest/resumable_downloader.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class FakeCapabilityChecker implements DeviceCapabilityChecker {
+  FakeCapabilityChecker({this.ramMb = 6144, this.freeBytes = 4 * 1024 * 1024 * 1024});
+
+  int? ramMb;
+  int? freeBytes;
+
+  @override
+  Future<int?> getTotalRamMb() async => ramMb;
+
+  @override
+  Future<int?> getFreeStorageBytes(String directoryPath) async => freeBytes;
+}
+
+class FakeSlmRuntime implements SlmRuntime {
+  bool loaded = false;
+  String? loadedPath;
+  String nextResponse = '';
+  Object? nextError;
+
+  @override
+  Future<bool> isModelLoaded() async => loaded;
+
+  @override
+  Future<void> loadModel(String modelPath) async {
+    loadedPath = modelPath;
+    loaded = true;
+  }
+
+  @override
+  Future<String> generateJson({
+    required String systemPrompt,
+    required String userPrompt,
+  }) async {
+    if (nextError != null) {
+      throw nextError!;
+    }
+    return nextResponse;
+  }
+
+  @override
+  Future<void> dispose() async {
+    loaded = false;
+  }
+}
+
+void main() {
+  test('SlmModelManager enforces RAM & storage gates, resumes, verifies SHA-256, and deletes', () async {
+    final modelBytes = utf8.encode('FAKE-GGUF-WEIGHTS-DATA-' * 64);
+    final expectedHash = sha256.convert(modelBytes).toString();
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    server.listen((req) async {
+      final range = req.headers.value(HttpHeaders.rangeHeader);
+      if (range != null && range.startsWith('bytes=')) {
+        final start = int.parse(range.replaceFirst('bytes=', '').split('-').first);
+        final slice = modelBytes.sublist(start);
+        req.response.statusCode = HttpStatus.partialContent;
+        req.response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-${modelBytes.length - 1}/${modelBytes.length}',
+        );
+        req.response.contentLength = slice.length;
+        req.response.add(slice);
+      } else {
+        req.response.statusCode = HttpStatus.ok;
+        req.response.contentLength = modelBytes.length;
+        req.response.add(modelBytes);
+      }
+      await req.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('clipforge_gguf_test_');
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    final config = SlmModelConfigDto(
+      version: 'qwen-test-v1',
+      url: 'http://127.0.0.1:${server.port}/model.gguf',
+      sha256: expectedHash,
+      sizeBytes: modelBytes.length,
+      minRamMb: 4096,
+    );
+
+    // 1. Low RAM device rejected
+    final lowRamManager = SlmModelManager(
+      downloader: ResumableDownloader(),
+      capabilityChecker: FakeCapabilityChecker(ramMb: 2048),
+    );
+    expect(
+      () => lowRamManager
+          .downloadModel(config: config, modelsDir: tempDir.path)
+          .toList(),
+      throwsA(isA<SlmModelException>()),
+    );
+
+    // 2. Insufficient storage rejected
+    final lowDiskManager = SlmModelManager(
+      downloader: ResumableDownloader(),
+      capabilityChecker: FakeCapabilityChecker(ramMb: 6144, freeBytes: 100),
+    );
+    expect(
+      () => lowDiskManager
+          .downloadModel(config: config, modelsDir: tempDir.path)
+          .toList(),
+      throwsA(isA<SlmModelException>()),
+    );
+
+    // 3. Resumable download + SHA-256 verification succeeds
+    final manager = SlmModelManager(
+      downloader: ResumableDownloader(),
+      capabilityChecker: FakeCapabilityChecker(ramMb: 6144),
+    );
+    final modelPath = manager.resolveModelPath(tempDir.path, config);
+    await File('$modelPath.part').writeAsBytes(modelBytes.sublist(0, 200));
+
+    final progressEvents = await manager
+        .downloadModel(config: config, modelsDir: tempDir.path)
+        .toList();
+    expect(progressEvents.last.isComplete, isTrue);
+
+    final status = await manager.inspectStatus(
+      config: config,
+      modelsDir: tempDir.path,
+    );
+    expect(status.installState, SlmModelInstallState.installed);
+    expect(status.checksumVerified, isTrue);
+
+    // 4. Delete removes file cleanly
+    await manager.deleteModel(config: config, modelsDir: tempDir.path);
+    expect(await File(modelPath).exists(), isFalse);
+  });
+
+  test('SlmModelManager deletes file when SHA-256 checksum mismatches', () async {
+    final modelBytes = utf8.encode('corrupted-gguf-payload');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    server.listen((req) async {
+      req.response.statusCode = HttpStatus.ok;
+      req.response.contentLength = modelBytes.length;
+      req.response.add(modelBytes);
+      await req.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('clipforge_gguf_bad_');
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    final config = SlmModelConfigDto(
+      version: 'bad-v1',
+      url: 'http://127.0.0.1:${server.port}/bad.gguf',
+      sha256: '0' * 64,
+      sizeBytes: modelBytes.length,
+      minRamMb: 2048,
+    );
+
+    final manager = SlmModelManager(
+      downloader: ResumableDownloader(),
+      capabilityChecker: FakeCapabilityChecker(),
+    );
+
+    await expectLater(
+      manager.downloadModel(config: config, modelsDir: tempDir.path).toList(),
+      throwsA(isA<SlmModelException>()),
+    );
+    expect(
+      await File(manager.resolveModelPath(tempDir.path, config)).exists(),
+      isFalse,
+    );
+  });
+
+  test('TranscriptChunker chunks with overlap & schema validator enforces JSON', () {
+    const cues = [
+      CaptionCue(start: Duration(seconds: 0), end: Duration(seconds: 10), text: 'First sentence.'),
+      CaptionCue(start: Duration(seconds: 10), end: Duration(seconds: 20), text: 'Second sentence.'),
+      CaptionCue(start: Duration(seconds: 20), end: Duration(seconds: 30), text: 'Third sentence.'),
+      CaptionCue(start: Duration(seconds: 30), end: Duration(seconds: 40), text: 'Fourth sentence.'),
+    ];
+    const chunker = TranscriptChunker(maxCharsPerChunk: 55, overlapCues: 1);
+    final chunks = chunker.chunk(
+      captions: cues,
+      fallbackTranscript: '',
+      videoDuration: const Duration(seconds: 40),
+    );
+    expect(chunks.length, greaterThan(1));
+
+    const validator = SlmHighlightSchemaValidator();
+    final parsed = validator.parseAndValidate(
+      '''
+Here is the JSON:
+```json
+{
+  "highlights": [
+    {"start_sec": 10.2, "end_sec": 29.8, "score": 0.91, "title": "Strong Hook", "reason": "Great story"}
+  ]
+}
+```
+''',
+      videoDuration: const Duration(seconds: 60),
+      config: const HighlightDetectionConfig(),
+    );
+    expect(parsed, hasLength(1));
+    expect(parsed.first.title, 'Strong Hook');
+
+    expect(
+      () => validator.parseAndValidate(
+        'not json at all',
+        videoDuration: const Duration(seconds: 60),
+        config: const HighlightDetectionConfig(),
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('SlmDetector snaps GGUF highlights to captions and falls back to Mode A on failure', () async {
+    final tempDir = await Directory.systemTemp.createTemp('clipforge_slm_det_');
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    final payload = utf8.encode('gguf-bytes');
+    final config = SlmModelConfigDto(
+      version: 'v1',
+      url: 'https://cdn.example.net/model.gguf',
+      sha256: sha256.convert(payload).toString(),
+      sizeBytes: payload.length,
+      minRamMb: 4096,
+    );
+
+    final manager = SlmModelManager(
+      downloader: ResumableDownloader(),
+      capabilityChecker: FakeCapabilityChecker(ramMb: 6144),
+    );
+    await File(manager.resolveModelPath(tempDir.path, config)).writeAsBytes(payload);
+
+    final runtime = FakeSlmRuntime()
+      ..nextResponse = jsonEncode({
+        'highlights': [
+          {
+            'start_sec': 11.2,
+            'end_sec': 27.6,
+            'score': 0.94,
+            'title': 'Secret Pacing Trick',
+            'reason': 'Opens with strong hook',
+          },
+        ],
+      });
+
+    const cues = [
+      CaptionCue(
+        start: Duration(seconds: 0),
+        end: Duration(seconds: 9),
+        text: 'Intro before the hook.',
+      ),
+      CaptionCue(
+        start: Duration(seconds: 10),
+        end: Duration(seconds: 18),
+        text: "Here's why nobody tells you the pacing secret.",
+      ),
+      CaptionCue(
+        start: Duration(seconds: 18),
+        end: Duration(seconds: 28),
+        text: 'Use this proven hack in every reel.',
+      ),
+      CaptionCue(
+        start: Duration(seconds: 29),
+        end: Duration(seconds: 45),
+        text: 'Closing remarks.',
+      ),
+    ];
+
+    final input = HighlightDetectionInput(
+      videoId: 'vid-slm',
+      transcriptText: cues.map((c) => c.text).join(' '),
+      videoDuration: const Duration(seconds: 45),
+      captions: cues,
+    );
+
+    var entitled = true;
+    final detector = SlmDetector(
+      runtime: runtime,
+      modelManager: manager,
+      readModelConfig: () async => config,
+      resolveModelsDir: () async => tempDir.path,
+      isSlmEntitled: () async => entitled,
+    );
+
+    // 1. Happy path -> Mode B snaps 11.2..27.6 to caption sentence bounds 10..28
+    final okOutcome = await detector.detectWithOutcome(input);
+    expect(okOutcome.effectiveMode, HighlightMode.slm);
+    expect(okOutcome.fallbackReason, isNull);
+    expect(okOutcome.candidates, hasLength(1));
+    expect(okOutcome.candidates.first.start, const Duration(seconds: 10));
+    expect(okOutcome.candidates.first.end, const Duration(seconds: 28));
+
+    // 2. Invalid JSON -> falls back to Mode A
+    runtime.nextResponse = 'malformed { json';
+    final badJsonOutcome = await detector.detectWithOutcome(input);
+    expect(badJsonOutcome.effectiveMode, HighlightMode.algorithmic);
+    expect(badJsonOutcome.fallbackReason, isNotNull);
+    expect(badJsonOutcome.candidates, isNotEmpty);
+
+    // 3. Free tier (not entitled) -> falls back to Mode A
+    entitled = false;
+    final lockedOutcome = await detector.detectWithOutcome(input);
+    expect(lockedOutcome.effectiveMode, HighlightMode.algorithmic);
+    expect(lockedOutcome.fallbackReason, contains('Pro'));
+  });
+}

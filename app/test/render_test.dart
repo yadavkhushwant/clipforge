@@ -1,0 +1,376 @@
+import 'dart:async';
+
+import 'package:clipforge/core/interfaces/highlight_detector.dart';
+import 'package:clipforge/core/interfaces/video_renderer.dart';
+import 'package:clipforge/core/interfaces/youtube_source.dart';
+import 'package:clipforge/core/models/entitlement_dto.dart';
+import 'package:clipforge/core/models/quota_dto.dart';
+import 'package:clipforge/core/models/remote_config_dto.dart';
+import 'package:clipforge/core/models/user_preferences.dart';
+import 'package:clipforge/core/network/api_client.dart';
+import 'package:clipforge/core/providers/app_providers.dart';
+import 'package:clipforge/core/storage/offline_cache_repository.dart';
+import 'package:clipforge/features/highlights/highlights_controller.dart';
+import 'package:clipforge/features/ingest/ingest_controller.dart';
+import 'package:clipforge/features/render/ass_subtitle_builder.dart';
+import 'package:clipforge/features/render/ffmpeg_command_builder.dart';
+import 'package:clipforge/features/render/media_export_service.dart';
+import 'package:clipforge/features/render/trim_render_controller.dart';
+import 'package:clipforge/features/render/trim_render_screen.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
+
+class FakeVideoRenderer implements VideoRenderer {
+  RenderClipRequest? lastRequest;
+  bool cancelCalled = false;
+  bool holdStreamOpen = false;
+  StreamController<RenderProgress>? _controller;
+
+  @override
+  Stream<RenderProgress> renderClip(RenderClipRequest request) {
+    lastRequest = request;
+    _controller = StreamController<RenderProgress>();
+    if (!holdStreamOpen) {
+      Future.microtask(() async {
+        _controller?.add(
+          RenderProgress(
+            fraction: 0.5,
+            stage: RenderStage.rendering,
+            outputPath: request.outputPath,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        _controller?.add(
+          RenderProgress(
+            fraction: 1.0,
+            stage: RenderStage.completed,
+            outputPath: request.outputPath,
+            isComplete: true,
+          ),
+        );
+        await _controller?.close();
+      });
+    } else {
+      Future.microtask(() {
+        _controller?.add(
+          RenderProgress(
+            fraction: 0.35,
+            stage: RenderStage.rendering,
+            outputPath: request.outputPath,
+          ),
+        );
+      });
+    }
+    return _controller!.stream;
+  }
+
+  @override
+  Future<void> cancelActiveRender() async {
+    cancelCalled = true;
+    if (_controller != null && !_controller!.isClosed) {
+      _controller!.addError(
+        const RenderFailure(
+          userMessage: 'Render cancelled.',
+          isCancelled: true,
+        ),
+      );
+      await _controller!.close();
+    }
+  }
+}
+
+class FakeMediaExporter implements MediaExporter {
+  String? savedPath;
+  String? sharedPath;
+  String? sharedText;
+
+  @override
+  Future<void> saveToGallery(String videoPath) async {
+    savedPath = videoPath;
+  }
+
+  @override
+  Future<void> shareVideo(String videoPath, {String? text}) async {
+    sharedPath = videoPath;
+    sharedText = text;
+  }
+}
+
+class _StubApiClient extends ClipForgeApiClient {
+  _StubApiClient()
+    : super(
+        dio: Dio(),
+        readAccessToken: () async => 'jwt',
+        cache: OfflineCacheRepository(
+          keyValueStore: InMemoryKeyValueStore(),
+          secureTokenStore: InMemorySecureTokenStore(),
+        ),
+      );
+
+  int reserveCalls = 0;
+  int commitCalls = 0;
+
+  @override
+  Future<QuotaReserveDto> reserveQuota({
+    required String idempotencyKey,
+    int clipCount = 1,
+  }) async {
+    reserveCalls += 1;
+    return QuotaReserveDto(
+      reservationId: 'res-1',
+      status: 'reserved',
+      dailyLimit: 50,
+      usedCount: 0,
+      reservedCount: 1,
+      remaining: 49,
+      expiresAt: DateTime.utc(2026, 11, 26),
+    );
+  }
+
+  @override
+  Future<QuotaCommitDto> commitQuota(String reservationId) async {
+    commitCalls += 1;
+    return QuotaCommitDto(
+      reservationId: reservationId,
+      status: 'committed',
+      dailyLimit: 50,
+      usedCount: 1,
+      remaining: 49,
+      committedAt: DateTime.utc(2026, 11, 25),
+    );
+  }
+}
+
+class _StubUserPrefsNotifier extends UserPreferencesNotifier {
+  @override
+  Future<UserPreferences> build() async =>
+      const UserPreferences(rightsConfirmed: true);
+}
+
+class _StubIngestController extends IngestController {
+  @override
+  IngestState build() => const IngestState(
+    selectedVideo: SourceVideoMetadata(
+      videoId: 'vid123',
+      title: 'Test Video',
+      channelName: 'OpenSourceChannel',
+      duration: Duration(seconds: 60),
+      license: VideoLicense.creativeCommons,
+    ),
+    loadedCaptions: CaptionTrack(
+      info: CaptionTrackInfo(
+        id: 'en:false',
+        languageCode: 'en',
+        languageName: 'English',
+        isAutoGenerated: false,
+      ),
+      cues: [
+        CaptionCue(
+          start: Duration(seconds: 11),
+          end: Duration(seconds: 15),
+          text: 'Hello vertical world',
+          words: [
+            CaptionWord(
+              text: 'Hello',
+              start: Duration(seconds: 11),
+              end: Duration(seconds: 12),
+            ),
+            CaptionWord(
+              text: 'vertical',
+              start: Duration(seconds: 12),
+              end: Duration(seconds: 13),
+            ),
+            CaptionWord(
+              text: 'world',
+              start: Duration(seconds: 13),
+              end: Duration(seconds: 15),
+            ),
+          ],
+        ),
+      ],
+    ),
+    downloadedFilePath: '/tmp/vid123.mp4',
+    downloadStage: DownloadStage.completed,
+  );
+}
+
+class _StubHighlightsController extends HighlightsController {
+  @override
+  HighlightsState build() => const HighlightsState(
+    candidates: [
+      HighlightCandidate(
+        start: Duration(seconds: 10),
+        end: Duration(seconds: 30),
+        score: 0.9,
+        mode: HighlightMode.algorithmic,
+        title: 'Best clip',
+      ),
+    ],
+  );
+}
+
+void main() {
+  test('AssSubtitleBuilder requires non-empty credit and generates karaoke + tags', () {
+    const builder = AssSubtitleBuilder();
+
+    expect(
+      () => builder.build(
+        clipStart: Duration.zero,
+        clipEnd: const Duration(seconds: 10),
+        captions: const [],
+        channelName: '   ',
+      ),
+      throwsArgumentError,
+    );
+
+    final ass = builder.build(
+      clipStart: const Duration(seconds: 10),
+      clipEnd: const Duration(seconds: 25),
+      channelName: 'Creator{One}',
+      captions: const [
+        CaptionCue(
+          start: Duration(seconds: 11),
+          end: Duration(seconds: 14),
+          text: 'Hello world',
+          words: [
+            CaptionWord(
+              text: 'Hello',
+              start: Duration(seconds: 11),
+              end: Duration(seconds: 12),
+            ),
+            CaptionWord(
+              text: 'world',
+              start: Duration(seconds: 12),
+              end: Duration(seconds: 14),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    expect(ass, contains('PlayResX: 1080'));
+    expect(ass, contains('PlayResY: 1920'));
+    expect(ass, contains(r'Credit: Creator\{One\}'));
+    expect(ass, contains(r'Source: Creator\{One\}'));
+    expect(ass, contains('0:00:00.00,0:00:15.00,CreditTag'));
+    // Cue shifted by -10s -> starts at 0:00:01.00, ends at 0:00:04.00 with \kf tags
+    expect(ass, contains('0:00:01.00,0:00:04.00,Captions'));
+    expect(ass, contains(r'{\kf100}Hello {\kf200}world'));
+  });
+
+  test('FfmpegCommandBuilder builds 720p/1080p blur-reframe and hardware encoder args', () {
+    const builder = FfmpegCommandBuilder();
+
+    final androidCodec = builder.selectHardwareEncoder(
+      isIos: false,
+      isAndroid: true,
+    );
+    final iosCodec = builder.selectHardwareEncoder(
+      isIos: true,
+      isAndroid: false,
+    );
+    expect(androidCodec, 'h264_mediacodec');
+    expect(iosCodec, 'h264_videotoolbox');
+
+    final args1080 = builder.buildArguments(
+      sourceVideoPath: '/tmp/in.mp4',
+      outputPath: '/tmp/out.mp4',
+      assSubtitlePath: '/tmp/sub.ass',
+      start: const Duration(seconds: 10),
+      duration: const Duration(seconds: 20),
+      targetHeight: 1080,
+      videoCodec: androidCodec,
+    );
+
+    final joined = args1080.join(' ');
+    expect(joined, contains('scale=1080:1920'));
+    expect(joined, contains('boxblur=20:2'));
+    expect(joined, contains("ass='/tmp/sub.ass'"));
+    expect(joined, contains('-c:v h264_mediacodec'));
+    expect(joined, isNot(contains('libx264')));
+  });
+
+  testWidgets('TrimRenderScreen adjusts trim, renders at Pro 1080p, exports and shares', (
+    tester,
+  ) async {
+    final fakeRenderer = FakeVideoRenderer();
+    final fakeExporter = FakeMediaExporter();
+    final fakeApi = _StubApiClient();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(fakeApi),
+          videoRendererProvider.overrideWithValue(fakeRenderer),
+          mediaExporterProvider.overrideWithValue(fakeExporter),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_media',
+          ),
+          userPreferencesProvider.overrideWith(_StubUserPrefsNotifier.new),
+          ingestControllerProvider.overrideWith(_StubIngestController.new),
+          highlightsControllerProvider.overrideWith(_StubHighlightsController.new),
+          entitlementProvider.overrideWithBuild(
+            (_, _) async => CachedResult(
+              data: EntitlementDto(
+                userId: 'user-pro',
+                tier: 'pro',
+                status: 'active',
+                limits: const TierLimitsDto(
+                  tier: 'pro',
+                  dailyRenderLimit: 50,
+                  maxResolution: 1080,
+                  slmUnlocked: true,
+                ),
+                entitlementToken: 'tok',
+                tokenExpiresAt: DateTime.utc(2026, 11, 26),
+              ),
+              fromCache: false,
+              isStale: false,
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: TrimRenderScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('1080p • 9:16 Blur Reframe'), findsOneWidget);
+    expect(find.text('Credit: OpenSourceChannel (Locked)'), findsOneWidget);
+    expect(find.text('Manual Trim: 0:10.0 → 0:30.0 (20s)'), findsOneWidget);
+
+    await tester.tap(find.text('Start +0.5s'));
+    await tester.pump();
+    expect(find.text('Manual Trim: 0:10.5 → 0:30.0 (19s)'), findsOneWidget);
+
+    final renderBtn = find.text('Render 1080p Reel');
+    await tester.ensureVisible(renderBtn);
+    await tester.tap(renderBtn);
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pumpAndSettle();
+
+    expect(fakeApi.reserveCalls, 1);
+    expect(fakeApi.commitCalls, 1);
+    expect(fakeRenderer.lastRequest?.targetHeight, 1080);
+    expect(fakeRenderer.lastRequest?.channelName, 'OpenSourceChannel');
+    expect(fakeRenderer.lastRequest?.start, const Duration(milliseconds: 10500));
+
+    final saveBtn = find.widgetWithText(OutlinedButton, 'Save to Gallery');
+    await tester.scrollUntilVisible(saveBtn, 150);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+    expect(fakeExporter.savedPath, isNotNull);
+
+    final shareBtn = find.text('Share');
+    await tester.scrollUntilVisible(shareBtn, 150);
+    await tester.pumpAndSettle();
+    await tester.tap(shareBtn);
+    await tester.pumpAndSettle();
+    expect(fakeExporter.sharedPath, fakeExporter.savedPath);
+    expect(fakeExporter.sharedText, contains('OpenSourceChannel'));
+  });
+}

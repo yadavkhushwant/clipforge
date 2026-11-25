@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: clipforge-backend
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SUPABASE_JWT_AUDIENCE
+        value: authenticated
+      - key: SUPABASE_JWKS_URL
+        value: ""
+      - key: SUPABASE_DATABASE_URL
+        sync: false
+      - key: ENTITLEMENT_TOKEN_SECRET
+        sync: false
+      - key: ENTITLEMENT_TOKEN_TTL_SECONDS
+        value: "900"
+      - key: REVENUECAT_WEBHOOK_AUTH_TOKEN
+        sync: false
+      - key: FREE_DAILY_RENDER_LIMIT
+        value: "3"
+      - key: FREE_MAX_RESOLUTION
+        value: "720"
+      - key: FREE_SLM_UNLOCKED
+        value: "false"
+      - key: PRO_DAILY_RENDER_LIMIT
+        value: "50"
+      - key: PRO_MAX_RESOLUTION
+        value: "1080"
+      - key: PRO_SLM_UNLOCKED
+        value: "true"
+      - key: QUOTA_RESERVATION_TTL_SECONDS
+        value: "900"
+      - key: SLM_MODEL_URL
+        value: https://example.com/models/clipforge-slm.gguf
+      - key: SLM_MODEL_SHA256
+        value: replace-with-sha256-checksum
+      - key: SLM_MODEL_SIZE_BYTES
+        value: "0"
+      - key: SLM_MIN_RAM_MB
+        value: "4096"
+      - key: SLM_MODEL_VERSION
+        value: v1

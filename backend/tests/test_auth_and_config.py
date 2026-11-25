@@ -1,0 +1,79 @@
+import uuid
+
+from httpx import AsyncClient
+
+from app.core.config import Settings
+from app.core.security import verify_entitlement_token
+from tests.conftest import auth_headers
+
+
+async def test_v1_routes_require_valid_jwt(client: AsyncClient, test_settings: Settings) -> None:
+    user_id = uuid.uuid4()
+
+    # Missing token
+    res_missing = await client.get("/v1/config")
+    assert res_missing.status_code == 401
+
+    # Invalid signature
+    bad_headers = auth_headers(
+        user_id,
+        test_settings,
+        secret_override="wrong-secret-at-least-32-bytes-long",
+    )
+    res_bad_sig = await client.get("/v1/entitlement", headers=bad_headers)
+    assert res_bad_sig.status_code == 401
+
+    # Expired token
+    expired_headers = auth_headers(user_id, test_settings, expires_delta_seconds=-60)
+    res_expired = await client.get("/v1/config", headers=expired_headers)
+    assert res_expired.status_code == 401
+
+    # Wrong audience
+    wrong_aud_headers = auth_headers(user_id, test_settings, audience="anon")
+    res_wrong_aud = await client.get("/v1/config", headers=wrong_aud_headers)
+    assert res_wrong_aud.status_code == 401
+
+
+async def test_get_config_returns_configured_tiers(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    user_id = uuid.uuid4()
+    res = await client.get("/v1/config", headers=auth_headers(user_id, test_settings))
+    assert res.status_code == 200
+
+    body = res.json()
+    assert body["tiers"]["free"] == {
+        "tier": "free",
+        "daily_render_limit": 3,
+        "max_resolution": 720,
+        "slm_unlocked": False,
+    }
+    assert body["tiers"]["pro"] == {
+        "tier": "pro",
+        "daily_render_limit": 25,
+        "max_resolution": 1080,
+        "slm_unlocked": True,
+    }
+    assert body["slm_model"]["version"] == test_settings.slm_model_version
+
+
+async def test_get_entitlement_returns_signed_short_lived_token(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    user_id = uuid.uuid4()
+    res = await client.get("/v1/entitlement", headers=auth_headers(user_id, test_settings))
+    assert res.status_code == 200
+
+    body = res.json()
+    assert body["user_id"] == str(user_id)
+    assert body["tier"] == "free"
+    assert body["limits"]["daily_render_limit"] == 3
+    assert body["limits"]["max_resolution"] == 720
+    assert body["limits"]["slm_unlocked"] is False
+
+    decoded = verify_entitlement_token(body["entitlement_token"], test_settings)
+    assert decoded["sub"] == str(user_id)
+    assert decoded["tier"] == "free"
+    assert decoded["max_resolution"] == 720
+    assert decoded["slm_unlocked"] is False
+    assert decoded["daily_limit"] == 3
