@@ -26,6 +26,15 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
+class EmailVerificationRequired extends AuthFailure {
+  const EmailVerificationRequired({
+    required this.email,
+    required String message,
+  }) : super(message);
+
+  final String email;
+}
+
 /// Abstract authentication repository so Supabase/Google can be swapped or mocked.
 abstract class AuthRepository {
   AuthUser? get currentUser;
@@ -43,6 +52,13 @@ abstract class AuthRepository {
     required String email,
     required String password,
   });
+
+  Future<AuthUser> verifyEmailOtp({
+    required String email,
+    required String token,
+  });
+
+  Future<void> resendSignupOtp({required String email});
 
   Future<AuthUser> signInWithGoogle();
 

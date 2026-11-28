@@ -59,7 +59,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
      - Under **Authorized redirect URIs**, temporarily leave blank — you will add Supabase's callback URL in Step 3 (`https://<your-project-ref>.supabase.co/auth/v1/callback`).
      - Save the **Client ID** (`GOOGLE_WEB_CLIENT_ID` in `app/.env`) and **Client Secret** (for Supabase).
    - **Client B — Android**:
-     - Package name: `com.clipforge.app`
+     - Package name: `com.clipforge.clipforge` (matches `applicationId` in `app/android/app/build.gradle.kts`)
      - SHA-1 certificate fingerprint (get your debug SHA-1 on Windows/macOS/Linux):
        ```bash
        cd app/android

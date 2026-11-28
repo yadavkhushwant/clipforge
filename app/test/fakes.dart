@@ -38,13 +38,18 @@ class InMemorySecureTokenStore implements SecureTokenStore {
 }
 
 class FakeAuthRepository implements AuthRepository {
-  FakeAuthRepository({AuthUser? initialUser, String? accessToken})
-    : _user = initialUser,
-      _accessToken = accessToken;
+  FakeAuthRepository({
+    AuthUser? initialUser,
+    String? accessToken,
+    this.requireOtpOnSignUp = false,
+  }) : _user = initialUser,
+       _accessToken = accessToken;
 
   AuthUser? _user;
   String? _accessToken;
+  bool requireOtpOnSignUp;
   bool signOutCalled = false;
+  int resendCalls = 0;
   final _controller = StreamController<AuthUser?>.broadcast();
 
   @override
@@ -77,7 +82,31 @@ class FakeAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    if (requireOtpOnSignUp) {
+      throw EmailVerificationRequired(
+        email: email,
+        message: 'Enter the verification OTP sent to $email.',
+      );
+    }
     return signInWithEmail(email: email, password: password);
+  }
+
+  @override
+  Future<AuthUser> verifyEmailOtp({
+    required String email,
+    required String token,
+  }) async {
+    if (token.trim() != '123456') {
+      throw const AuthFailure('Invalid OTP code.');
+    }
+    final user = AuthUser(id: 'user-otp', email: email);
+    emitUser(user, token: 'jwt-otp');
+    return user;
+  }
+
+  @override
+  Future<void> resendSignupOtp({required String email}) async {
+    resendCalls += 1;
   }
 
   @override

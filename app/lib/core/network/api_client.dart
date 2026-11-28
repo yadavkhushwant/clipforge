@@ -175,8 +175,17 @@ class ClipForgeApiClient {
     final detail = e.response?.data is Map<String, dynamic>
         ? (e.response!.data as Map<String, dynamic>)['detail']?.toString()
         : null;
+    if (detail != null && detail.isNotEmpty) {
+      return ApiClientException(detail, statusCode: code);
+    }
+    if (code != null && code >= 500) {
+      return ApiClientException(
+        'Server error ($code) while calling $path. Check backend logs and database migration.',
+        statusCode: code,
+      );
+    }
     return ApiClientException(
-      detail ?? 'Request to $path failed (${e.message ?? e.type.name}).',
+      'Request to $path failed (${code ?? e.type.name}).',
       statusCode: code,
     );
   }

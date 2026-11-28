@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -17,13 +19,16 @@ def get_engine() -> AsyncEngine:
     settings = get_settings()
     url = settings.effective_database_url
     if url.startswith("postgresql"):
-        # Disable asyncpg statement cache for Supabase PgBouncer pooler compatibility.
+        # Use NullPool + unique statement names + disabled caches for PgBouncer compatibility.
         return create_async_engine(
             url,
+            poolclass=NullPool,
             pool_pre_ping=True,
-            pool_size=5,
-            max_overflow=5,
-            connect_args={"statement_cache_size": 0},
+            connect_args={
+                "statement_cache_size": 0,
+                "prepared_statement_cache_size": 0,
+                "prepared_statement_name_func": lambda: f"__asyncpg_{uuid.uuid4()}__",
+            },
         )
     return create_async_engine(url, pool_pre_ping=True)
 

@@ -21,8 +21,9 @@ class SupabaseAuthRepository implements AuthRepository {
   AuthUser? get currentUser => _mapUser(_client.auth.currentUser);
 
   @override
-  Stream<AuthUser?> get authStateChanges =>
-      _client.auth.onAuthStateChange.map((event) => _mapUser(event.session?.user));
+  Stream<AuthUser?> get authStateChanges => _client.auth.onAuthStateChange.map(
+    (event) => _mapUser(event.session?.user),
+  );
 
   @override
   Future<String?> getAccessToken() async =>
@@ -33,9 +34,10 @@ class SupabaseAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    final trimmedEmail = email.trim();
     try {
       final response = await _client.auth.signInWithPassword(
-        email: email.trim(),
+        email: trimmedEmail,
         password: password,
       );
       final user = _mapUser(response.user);
@@ -44,6 +46,13 @@ class SupabaseAuthRepository implements AuthRepository {
       }
       return user;
     } on sb.AuthException catch (e) {
+      if (e.message.toLowerCase().contains('email not confirmed')) {
+        throw EmailVerificationRequired(
+          email: trimmedEmail,
+          message:
+              'Your email is not verified yet. Enter the OTP sent to $trimmedEmail or tap Resend Code.',
+        );
+      }
       throw AuthFailure(e.message);
     }
   }
@@ -53,23 +62,50 @@ class SupabaseAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    final trimmedEmail = email.trim();
     try {
       final response = await _client.auth.signUp(
-        email: email.trim(),
+        email: trimmedEmail,
         password: password,
       );
       final user = _mapUser(response.user);
-      if (user == null) {
-        throw const AuthFailure(
-          'Account created. Check your email to confirm before signing in.',
-        );
-      }
-      if (response.session == null) {
-        throw const AuthFailure(
-          'Confirmation email sent. Please verify your email and sign in.',
+      if (user == null || response.session == null) {
+        throw EmailVerificationRequired(
+          email: trimmedEmail,
+          message: 'Enter the verification OTP sent to $trimmedEmail.',
         );
       }
       return user;
+    } on sb.AuthException catch (e) {
+      throw AuthFailure(e.message);
+    }
+  }
+
+  @override
+  Future<AuthUser> verifyEmailOtp({
+    required String email,
+    required String token,
+  }) async {
+    try {
+      final response = await _client.auth.verifyOTP(
+        email: email.trim(),
+        token: token.trim(),
+        type: sb.OtpType.signup,
+      );
+      final user = _mapUser(response.user);
+      if (user == null) {
+        throw const AuthFailure('OTP verification did not return a user.');
+      }
+      return user;
+    } on sb.AuthException catch (e) {
+      throw AuthFailure(e.message);
+    }
+  }
+
+  @override
+  Future<void> resendSignupOtp({required String email}) async {
+    try {
+      await _client.auth.resend(email: email.trim(), type: sb.OtpType.signup);
     } on sb.AuthException catch (e) {
       throw AuthFailure(e.message);
     }
@@ -92,14 +128,9 @@ class SupabaseAuthRepository implements AuthRepository {
         throw const AuthFailure('Google Sign-In did not return an ID token.');
       }
 
-      final authz = await account.authorizationClient.authorizationForScopes(
-        const ['email', 'profile'],
-      );
-
       final response = await _client.auth.signInWithIdToken(
         provider: sb.OAuthProvider.google,
         idToken: idToken,
-        accessToken: authz?.accessToken,
       );
       final user = _mapUser(response.user);
       if (user == null) {
@@ -108,9 +139,16 @@ class SupabaseAuthRepository implements AuthRepository {
       return user;
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
-        throw const AuthFailure('Google Sign-In was canceled.');
+        final detail = e.description?.trim();
+        throw AuthFailure(
+          detail != null && detail.isNotEmpty
+              ? 'Google Sign-In was canceled: $detail'
+              : 'Google Sign-In was canceled.',
+        );
       }
-      throw AuthFailure(e.description ?? 'Google Sign-In failed (${e.code.name}).');
+      throw AuthFailure(
+        e.description ?? 'Google Sign-In failed (${e.code.name}).',
+      );
     } on sb.AuthException catch (e) {
       throw AuthFailure(e.message);
     }
@@ -137,8 +175,8 @@ class SupabaseAuthRepository implements AuthRepository {
 
   String? _nonEmpty(String? value) =>
       value != null && value.isNotEmpty && !value.contains('placeholder')
-          ? value
-          : null;
+      ? value
+      : null;
 }
 
 /// Fallback repository when Supabase environment keys are not configured yet.
@@ -167,6 +205,23 @@ class UnconfiguredAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    throw const AuthFailure(
+      'Supabase is not configured. Copy app/.env.example to app/.env or pass --dart-define values.',
+    );
+  }
+
+  @override
+  Future<AuthUser> verifyEmailOtp({
+    required String email,
+    required String token,
+  }) async {
+    throw const AuthFailure(
+      'Supabase is not configured. Copy app/.env.example to app/.env or pass --dart-define values.',
+    );
+  }
+
+  @override
+  Future<void> resendSignupOtp({required String email}) async {
     throw const AuthFailure(
       'Supabase is not configured. Copy app/.env.example to app/.env or pass --dart-define values.',
     );

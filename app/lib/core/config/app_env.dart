@@ -40,16 +40,16 @@ class AppEnv {
   }
 
   static String _read(String key, String compileTimeValue, String fallback) {
-    if (compileTimeValue.isNotEmpty) {
-      return compileTimeValue;
+    var raw = compileTimeValue.isNotEmpty
+        ? compileTimeValue
+        : (dotenv.isInitialized ? (dotenv.maybeGet(key) ?? '') : '');
+    raw = raw.trim();
+    if (raw.length >= 2 &&
+        ((raw.startsWith('"') && raw.endsWith('"')) ||
+            (raw.startsWith("'") && raw.endsWith("'")))) {
+      raw = raw.substring(1, raw.length - 1).trim();
     }
-    if (dotenv.isInitialized) {
-      final envVal = dotenv.maybeGet(key);
-      if (envVal != null && envVal.isNotEmpty) {
-        return envVal;
-      }
-    }
-    return fallback;
+    return raw.isNotEmpty ? raw : fallback;
   }
 
   static AppEnv load() {

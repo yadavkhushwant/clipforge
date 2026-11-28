@@ -101,6 +101,50 @@ void main() {
     expect(savedPrefs.rightsConfirmed, isTrue);
   });
 
+  testWidgets('sign up can verify email using OTP and proceed to Onboarding', (
+    tester,
+  ) async {
+    final authRepo = FakeAuthRepository(requireOtpOnSignUp: true);
+    addTearDown(authRepo.dispose);
+
+    final cache = OfflineCacheRepository(
+      keyValueStore: InMemoryKeyValueStore(),
+      secureTokenStore: InMemorySecureTokenStore(),
+    );
+
+    await tester.pumpWidget(buildTestApp(authRepo: authRepo, cache: cache));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('New to ClipForge? Create an account'));
+    await tester.pump();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'otpuser@example.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'secret123',
+    );
+    await tester.tap(find.text('Create Account'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verify Email OTP'), findsOneWidget);
+
+    await tester.tap(find.text('Resend OTP Code'));
+    await tester.pumpAndSettle();
+    expect(authRepo.resendCalls, 1);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Verification Code (OTP)'),
+      '123456',
+    );
+    await tester.tap(find.text('Verify & Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Creator Rights & Attribution'), findsOneWidget);
+  });
+
   testWidgets('settings screen shows tier, updates CC preference, and signs out', (
     tester,
   ) async {

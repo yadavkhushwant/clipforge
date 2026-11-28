@@ -72,10 +72,15 @@ class Settings(BaseSettings):
 
     @property
     def effective_database_url(self) -> str:
-        """Return configured Postgres URL or a local SQLite fallback for dev."""
-        if self.supabase_database_url:
-            return self.supabase_database_url
-        return "sqlite+aiosqlite:///./clipforge_dev.db"
+        """Return normalized async Postgres URL or a local SQLite fallback for dev."""
+        raw = self.supabase_database_url.strip()
+        if not raw:
+            return "sqlite+aiosqlite:///./clipforge_dev.db"
+        if raw.startswith("postgres://"):
+            return raw.replace("postgres://", "postgresql+asyncpg://", 1)
+        if raw.startswith("postgresql://"):
+            return raw.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return raw
 
 
 @lru_cache
