@@ -22,6 +22,7 @@ async def get_remote_config(
     """Return config-driven tier limits, ingest controls, Mode A/B tuning, and render rules."""
     free_limits = settings.get_tier_limits("free")
     pro_limits = settings.get_tier_limits("pro")
+    default_model, catalog_models = settings.load_slm_models()
     return ConfigResponse(
         tiers={
             "free": TierLimitsSchema(
@@ -37,15 +38,8 @@ async def get_remote_config(
                 slm_unlocked=pro_limits.slm_unlocked,
             ),
         },
-        slm_model=SlmModelConfigSchema(
-            version=settings.slm_model_version,
-            url=settings.slm_model_url,
-            sha256=settings.slm_model_sha256,
-            size_bytes=settings.slm_model_size_bytes,
-            min_ram_mb=settings.slm_min_ram_mb,
-            system_prompt=settings.slm_system_prompt,
-            max_chars_per_chunk=settings.slm_max_chars_per_chunk,
-        ),
+        slm_model=SlmModelConfigSchema(**default_model),
+        slm_models=[SlmModelConfigSchema(**m) for m in catalog_models],
         quota_reservation_ttl_seconds=settings.quota_reservation_ttl_seconds,
         ingest=IngestConfigSchema(
             youtube_enabled=settings.ingest_youtube_enabled,

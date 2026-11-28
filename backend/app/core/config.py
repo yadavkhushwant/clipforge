@@ -1,5 +1,7 @@
+import json
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -118,6 +120,7 @@ class Settings(BaseSettings):
 
     quota_reservation_ttl_seconds: int = 900
 
+    slm_models_json_path: str = "app/config/slm_models.json"
     slm_model_url: str = "https://example.com/models/clipforge-slm.gguf"
     slm_model_sha256: str = "replace-with-sha256-checksum"
     slm_model_size_bytes: int = 0
@@ -166,6 +169,39 @@ class Settings(BaseSettings):
             max_resolution=self.free_max_resolution,
             slm_unlocked=self.free_slm_unlocked,
         )
+
+    def load_slm_models(self) -> tuple[dict, list[dict]]:
+        """Load the multi-SLM catalog from JSON file, with safe single-model fallback."""
+        raw_path = Path(self.slm_models_json_path)
+        candidate = (
+            raw_path
+            if raw_path.is_absolute()
+            else Path(__file__).resolve().parents[2] / raw_path
+        )
+        if candidate.exists():
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+            models = list(payload.get("models") or [])
+            if models:
+                default_id = payload.get("default_model_id")
+                default_model = next(
+                    (m for m in models if m.get("id") == default_id),
+                    models[0],
+                )
+                return default_model, models
+
+        fallback = {
+            "id": self.slm_model_version or "default",
+            "name": "Configured SLM",
+            "description": "",
+            "version": self.slm_model_version,
+            "url": self.slm_model_url,
+            "sha256": self.slm_model_sha256,
+            "size_bytes": self.slm_model_size_bytes,
+            "min_ram_mb": self.slm_min_ram_mb,
+            "system_prompt": self.slm_system_prompt,
+            "max_chars_per_chunk": self.slm_max_chars_per_chunk,
+        }
+        return fallback, [fallback]
 
     @property
     def effective_database_url(self) -> str:

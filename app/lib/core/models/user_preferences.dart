@@ -9,6 +9,7 @@ abstract class UserPreferences with _$UserPreferences {
     @Default(false) bool rightsConfirmed,
     DateTime? rightsConfirmedAt,
     @Default(false) bool creativeCommonsOnlyDefault,
+    @Default('') String selectedSlmModelId,
   }) = _UserPreferences;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) =>

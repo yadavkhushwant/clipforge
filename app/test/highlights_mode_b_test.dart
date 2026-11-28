@@ -191,6 +191,60 @@ void main() {
     );
   });
 
+  test('ResumableDownloader accelerates Range downloads across 4 parallel streams', () async {
+    final payload = List<int>.generate(128 * 1024, (i) => (i * 17) % 251);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    var rangeRequestCount = 0;
+    server.listen((req) async {
+      req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+      final range = req.headers.value(HttpHeaders.rangeHeader);
+      if (range != null && range.startsWith('bytes=')) {
+        rangeRequestCount++;
+        final parts = range.replaceFirst('bytes=', '').split('-');
+        final start = int.parse(parts[0]);
+        final end = parts.length > 1 && parts[1].isNotEmpty
+            ? int.parse(parts[1])
+            : payload.length - 1;
+        final slice = payload.sublist(start, end + 1);
+        req.response.statusCode = HttpStatus.partialContent;
+        req.response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-$end/${payload.length}',
+        );
+        req.response.contentLength = slice.length;
+        req.response.add(slice);
+      } else {
+        req.response.statusCode = HttpStatus.ok;
+        req.response.contentLength = payload.length;
+        req.response.add(payload);
+      }
+      await req.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('clipforge_parallel_');
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    final destPath = '${tempDir.path}/fast.gguf';
+    final downloader = ResumableDownloader(
+      parallelConnections: 4,
+      parallelThresholdBytes: 32 * 1024,
+    );
+    final events = await downloader
+        .download(
+          url: Uri.parse('http://127.0.0.1:${server.port}/fast.gguf'),
+          destinationPath: destPath,
+          expectedTotalBytes: payload.length,
+        )
+        .toList();
+
+    expect(events.last.isComplete, isTrue);
+    expect(rangeRequestCount, greaterThanOrEqualTo(4));
+    expect(await File(destPath).readAsBytes(), payload);
+    expect(File('$destPath.part.0').existsSync(), isFalse);
+  });
+
   test('TranscriptChunker chunks with overlap & schema validator enforces JSON', () {
     const cues = [
       CaptionCue(start: Duration(seconds: 0), end: Duration(seconds: 10), text: 'First sentence.'),

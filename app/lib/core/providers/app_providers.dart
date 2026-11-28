@@ -104,6 +104,19 @@ class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
         .read(offlineCacheRepositoryProvider)
         .savePreferences(user.id, updated);
   }
+
+  Future<void> setSelectedSlmModelId(String modelId) async {
+    final user = ref.read(authRepositoryProvider).currentUser;
+    if (user == null) {
+      return;
+    }
+    final current = state.value ?? const UserPreferences();
+    final updated = current.copyWith(selectedSlmModelId: modelId);
+    state = AsyncData(updated);
+    await ref
+        .read(offlineCacheRepositoryProvider)
+        .savePreferences(user.id, updated);
+  }
 }
 
 final userPreferencesProvider =

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/youtube_source.dart';
+import '../../core/models/remote_config_dto.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/mode_b/slm_model_manager.dart';
 import '../highlights/mode_b/slm_providers.dart';
@@ -158,13 +159,13 @@ class _SlmModelManagerCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final config = ref.watch(remoteConfigProvider).value?.data.slmModel;
+    final remote = ref.watch(remoteConfigProvider).value?.data;
+    final models = remote?.availableSlmModels ?? const <SlmModelConfigDto>[];
     final dlState = ref.watch(slmModelDownloadControllerProvider);
     final controller = ref.read(slmModelDownloadControllerProvider.notifier);
     final theme = Theme.of(context);
 
-    final status = dlState.status;
-    final installState = status?.installState;
+    final activeId = dlState.activeModelId ?? remote?.slmModel.effectiveId;
 
     return Card(
       child: Padding(
@@ -173,79 +174,170 @@ class _SlmModelManagerCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Local SLM Model (GGUF)',
+              'Local SLM Models (GGUF)',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 6),
-            if (config == null)
-              const Text('Sync remote config to view available GGUF model.')
+            if (models.isEmpty)
+              const Text('Sync remote config to view available GGUF models.')
             else ...[
-              Text(
-                'Version: ${config.version} • Min RAM: ${config.minRamMb} MB',
-              ),
-              Text(
-                'Source: ${Uri.tryParse(config.url)?.host ?? config.url}'
-                '${config.sizeBytes > 0 ? ' • ${(config.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB' : ''}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: config.url.contains('example.com')
-                      ? theme.colorScheme.error
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (status != null) Text('Status: ${_statusLabel(status)}'),
-              if (dlState.progress != null && dlState.isDownloading) ...[
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: dlState.progress!.fraction),
-                const SizedBox(height: 4),
-                Text(
-                  _progressText(dlState.progress!),
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
               if (dlState.errorMessage != null) ...[
-                const SizedBox(height: 8),
                 Text(
                   dlState.errorMessage!,
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
+                const SizedBox(height: 8),
               ],
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (dlState.isDownloading)
-                    OutlinedButton.icon(
-                      onPressed: controller.pauseDownload,
-                      icon: const Icon(Icons.pause),
-                      label: const Text('Pause Model Download'),
-                    )
-                  else if (installState == SlmModelInstallState.installed)
-                    OutlinedButton.icon(
-                      onPressed: controller.deleteModel,
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Delete GGUF Model'),
-                    )
-                  else
-                    FilledButton.tonalIcon(
-                      onPressed: status?.isRamCompatible == false
-                          ? null
-                          : controller.startOrResumeDownload,
-                      icon: const Icon(Icons.download),
-                      label: Text(
-                        installState == SlmModelInstallState.partiallyDownloaded
-                            ? 'Resume GGUF Download'
-                            : 'Download GGUF Model',
-                      ),
-                    ),
-                ],
-              ),
+              for (var i = 0; i < models.length; i++) ...[
+                if (i > 0) const Divider(height: 20),
+                _SlmModelRow(
+                  model: models[i],
+                  status: dlState.statusesById[models[i].effectiveId],
+                  isActive: models[i].effectiveId == activeId,
+                  isDownloadingThis:
+                      dlState.isDownloading &&
+                      dlState.downloadingModelId == models[i].effectiveId,
+                  anyDownloading: dlState.isDownloading,
+                  progress: dlState.progress,
+                  onSelect: () =>
+                      controller.selectActiveModel(models[i].effectiveId),
+                  onDownloadOrResume: () =>
+                      controller.startOrResumeDownload(models[i]),
+                  onPause: controller.pauseDownload,
+                  onDelete: () => controller.deleteModel(models[i]),
+                ),
+              ],
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SlmModelRow extends StatelessWidget {
+  const _SlmModelRow({
+    required this.model,
+    required this.status,
+    required this.isActive,
+    required this.isDownloadingThis,
+    required this.anyDownloading,
+    required this.progress,
+    required this.onSelect,
+    required this.onDownloadOrResume,
+    required this.onPause,
+    required this.onDelete,
+  });
+
+  final SlmModelConfigDto model;
+  final SlmModelStatus? status;
+  final bool isActive;
+  final bool isDownloadingThis;
+  final bool anyDownloading;
+  final DownloadProgress? progress;
+  final VoidCallback onSelect;
+  final VoidCallback onDownloadOrResume;
+  final VoidCallback onPause;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final installState = status?.installState;
+    final host = Uri.tryParse(model.url)?.host ?? model.url;
+    final sizeText = model.sizeBytes > 0
+        ? '${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+        : 'Size unknown';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                model.displayName,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (isActive)
+              const Chip(
+                label: Text('Active'),
+                visualDensity: VisualDensity.compact,
+              ),
+          ],
+        ),
+        if (model.description.trim().isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            model.description,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 4),
+        Text(
+          'Source: $host • $sizeText • Min RAM: ${model.minRamMb} MB',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: model.url.contains('example.com')
+                ? theme.colorScheme.error
+                : theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        if (status != null)
+          Text(
+            'Status: ${_statusLabel(status!)}',
+            style: theme.textTheme.bodySmall,
+          ),
+        if (isDownloadingThis && progress != null) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: progress!.fraction),
+          const SizedBox(height: 4),
+          Text(_progressText(progress!), style: theme.textTheme.bodySmall),
+        ],
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (isDownloadingThis)
+              OutlinedButton.icon(
+                onPressed: onPause,
+                icon: const Icon(Icons.pause),
+                label: const Text('Pause Download'),
+              )
+            else if (installState == SlmModelInstallState.installed) ...[
+              if (!isActive)
+                FilledButton.tonalIcon(
+                  onPressed: onSelect,
+                  icon: const Icon(Icons.check_circle_outline),
+                  label: const Text('Use Model'),
+                ),
+              OutlinedButton.icon(
+                onPressed: anyDownloading ? null : onDelete,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete'),
+              ),
+            ] else
+              FilledButton.tonalIcon(
+                onPressed: (anyDownloading || status?.isRamCompatible == false)
+                    ? null
+                    : onDownloadOrResume,
+                icon: const Icon(Icons.download),
+                label: Text(
+                  installState == SlmModelInstallState.partiallyDownloaded
+                      ? 'Resume Download'
+                      : 'Download GGUF',
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 

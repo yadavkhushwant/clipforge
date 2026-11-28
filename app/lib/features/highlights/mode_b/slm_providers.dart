@@ -47,11 +47,16 @@ final slmDetectorProvider = Provider<SlmDetector>((ref) {
     modelManager: ref.watch(slmModelManagerProvider),
     readModelConfig: () async {
       final cached = ref.read(remoteConfigProvider).value;
-      if (cached != null) {
-        return cached.data.slmModel;
+      final config =
+          cached?.data ?? (await ref.read(remoteConfigProvider.future))?.data;
+      if (config == null) {
+        return null;
       }
-      final loaded = await ref.read(remoteConfigProvider.future);
-      return loaded?.data.slmModel;
+      final selectedId = ref
+          .read(userPreferencesProvider)
+          .value
+          ?.selectedSlmModelId;
+      return config.resolveSlmModel(selectedId);
     },
     resolveModelsDir: ref.watch(slmModelsDirectoryProvider),
     isSlmEntitled: () async {
@@ -70,21 +75,35 @@ class SlmModelDownloadState {
   const SlmModelDownloadState({
     this.isLoading = false,
     this.isDownloading = false,
-    this.status,
+    this.activeModelId,
+    this.downloadingModelId,
+    this.statusesById = const {},
     this.progress,
     this.errorMessage,
   });
 
   final bool isLoading;
   final bool isDownloading;
-  final SlmModelStatus? status;
+  final String? activeModelId;
+  final String? downloadingModelId;
+  final Map<String, SlmModelStatus> statusesById;
   final DownloadProgress? progress;
   final String? errorMessage;
+
+  SlmModelStatus? get status {
+    if (activeModelId != null && statusesById.containsKey(activeModelId)) {
+      return statusesById[activeModelId];
+    }
+    return statusesById.values.firstOrNull;
+  }
 
   SlmModelDownloadState copyWith({
     bool? isLoading,
     bool? isDownloading,
-    SlmModelStatus? status,
+    String? activeModelId,
+    String? downloadingModelId,
+    bool clearDownloadingModelId = false,
+    Map<String, SlmModelStatus>? statusesById,
     DownloadProgress? progress,
     bool clearProgress = false,
     String? errorMessage,
@@ -93,7 +112,11 @@ class SlmModelDownloadState {
     return SlmModelDownloadState(
       isLoading: isLoading ?? this.isLoading,
       isDownloading: isDownloading ?? this.isDownloading,
-      status: status ?? this.status,
+      activeModelId: activeModelId ?? this.activeModelId,
+      downloadingModelId: clearDownloadingModelId
+          ? null
+          : (downloadingModelId ?? this.downloadingModelId),
+      statusesById: statusesById ?? this.statusesById,
       progress: clearProgress ? null : (progress ?? this.progress),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -111,6 +134,14 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
         unawaited(refreshStatus());
       }
     });
+    ref.listen(userPreferencesProvider, (_, next) {
+      if (next.hasValue) {
+        final selected = next.value?.selectedSlmModelId;
+        if (selected != null && selected.isNotEmpty) {
+          state = state.copyWith(activeModelId: selected);
+        }
+      }
+    });
     ref.onDispose(() {
       _cancelToken?.cancel();
       _sub?.cancel();
@@ -119,39 +150,72 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     return const SlmModelDownloadState(isLoading: true);
   }
 
-  Future<SlmModelConfigDto?> _readConfig() async {
+  Future<RemoteConfigDto?> _readRemoteConfig() async {
     final current = ref.read(remoteConfigProvider).value;
     if (current != null) {
-      return current.data.slmModel;
+      return current.data;
     }
     final loaded = await ref.read(remoteConfigProvider.future);
-    return loaded?.data.slmModel;
+    return loaded?.data;
   }
 
   Future<void> refreshStatus() async {
-    final config = await _readConfig();
-    if (config == null) {
+    final remote = await _readRemoteConfig();
+    if (remote == null) {
       state = state.copyWith(isLoading: false);
       return;
     }
     final modelsDir = await ref.read(slmModelsDirectoryProvider)();
-    final status = await ref
-        .read(slmModelManagerProvider)
-        .inspectStatus(config: config, modelsDir: modelsDir);
-    state = state.copyWith(isLoading: false, status: status, clearError: true);
+    final manager = ref.read(slmModelManagerProvider);
+
+    final statuses = <String, SlmModelStatus>{};
+    for (final model in remote.availableSlmModels) {
+      statuses[model.effectiveId] = await manager.inspectStatus(
+        config: model,
+        modelsDir: modelsDir,
+      );
+    }
+
+    final preferredId = ref
+        .read(userPreferencesProvider)
+        .value
+        ?.selectedSlmModelId;
+    final active = remote.resolveSlmModel(preferredId).effectiveId;
+
+    state = state.copyWith(
+      isLoading: false,
+      activeModelId: active,
+      statusesById: statuses,
+      clearError: true,
+    );
   }
 
-  Future<void> startOrResumeDownload() async {
+  Future<void> selectActiveModel(String modelId) async {
+    await ref
+        .read(userPreferencesProvider.notifier)
+        .setSelectedSlmModelId(modelId);
+    await ref.read(slmRuntimeProvider).dispose();
+    state = state.copyWith(activeModelId: modelId, clearError: true);
+  }
+
+  Future<void> startOrResumeDownload([SlmModelConfigDto? target]) async {
     if (state.isDownloading) {
       return;
     }
-    final config = await _readConfig();
-    if (config == null) {
+    final remote = await _readRemoteConfig();
+    if (remote == null) {
       state = state.copyWith(
         errorMessage: 'Sync remote config first to get GGUF model metadata.',
       );
       return;
     }
+
+    final preferredId = ref
+        .read(userPreferencesProvider)
+        .value
+        ?.selectedSlmModelId;
+    final config = target ?? remote.resolveSlmModel(preferredId);
+    final modelId = config.effectiveId;
 
     unawaited(_sub?.cancel());
     _cancelToken = IngestCancelToken();
@@ -159,9 +223,14 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
 
     AppLogger.info(
       'SlmDownload',
-      'Starting GGUF model download version=${config.version} url=${config.url}',
+      'Starting GGUF model download id=$modelId version=${config.version} url=${config.url}',
     );
-    state = state.copyWith(isDownloading: true, clearError: true);
+    state = state.copyWith(
+      isDownloading: true,
+      downloadingModelId: modelId,
+      clearProgress: true,
+      clearError: true,
+    );
 
     final stream = ref
         .read(slmModelManagerProvider)
@@ -178,14 +247,19 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
           isDownloading: !progress.isComplete,
         );
         if (progress.isComplete) {
-          AppLogger.info('SlmDownload', 'GGUF model download complete.');
+          AppLogger.info(
+            'SlmDownload',
+            'GGUF model download complete id=$modelId.',
+          );
+          state = state.copyWith(clearDownloadingModelId: true);
+          unawaited(selectActiveModel(modelId));
           unawaited(refreshStatus());
         }
       },
       onError: (Object error, StackTrace stackTrace) {
         AppLogger.error(
           'SlmDownload',
-          'GGUF download failed',
+          'GGUF download failed id=$modelId',
           error,
           stackTrace,
         );
@@ -194,7 +268,11 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
             : (error is IngestFailure
                   ? error.userMessage
                   : 'Model download failed: $error');
-        state = state.copyWith(isDownloading: false, errorMessage: msg);
+        state = state.copyWith(
+          isDownloading: false,
+          clearDownloadingModelId: true,
+          errorMessage: msg,
+        );
         unawaited(refreshStatus());
       },
     );
@@ -204,11 +282,16 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     _cancelToken?.cancel();
   }
 
-  Future<void> deleteModel() async {
-    final config = await _readConfig();
-    if (config == null) {
+  Future<void> deleteModel([SlmModelConfigDto? target]) async {
+    final remote = await _readRemoteConfig();
+    if (remote == null) {
       return;
     }
+    final preferredId = ref
+        .read(userPreferencesProvider)
+        .value
+        ?.selectedSlmModelId;
+    final config = target ?? remote.resolveSlmModel(preferredId);
     final modelsDir = await ref.read(slmModelsDirectoryProvider)();
     await ref.read(slmRuntimeProvider).dispose();
     await ref

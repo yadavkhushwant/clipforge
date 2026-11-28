@@ -1,0 +1,41 @@
+{
+  "default_model_id": "qwen2.5-0.5b-q4",
+  "models": [
+    {
+      "id": "qwen2.5-0.5b-q4",
+      "name": "Qwen 2.5 0.5B Instruct (Fast)",
+      "description": "Lightweight ~379 MB GGUF for fast highlight extraction on 3 GB+ RAM devices.",
+      "version": "qwen2.5-0.5b-v1",
+      "url": "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+      "sha256": "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+      "size_bytes": 397808192,
+      "min_ram_mb": 2048,
+      "system_prompt": "You are an expert short-form video editor. Analyze the timestamped transcript chunk and return strict JSON matching the requested schema, selecting compelling standalone highlight clips.",
+      "max_chars_per_chunk": 2400
+    },
+    {
+      "id": "llama-3.2-1b-q4",
+      "name": "Llama 3.2 1B Instruct (Balanced)",
+      "description": "Balanced ~770 MB GGUF for stronger English hook & pacing reasoning on 3 GB+ RAM devices.",
+      "version": "llama3.2-1b-v1",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+      "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+      "size_bytes": 807694464,
+      "min_ram_mb": 3072,
+      "system_prompt": "You are an expert short-form video editor. Analyze the timestamped transcript chunk and return strict JSON matching the requested schema, selecting compelling standalone highlight clips.",
+      "max_chars_per_chunk": 2800
+    },
+    {
+      "id": "qwen2.5-1.5b-q4",
+      "name": "Qwen 2.5 1.5B Instruct (Quality)",
+      "description": "Higher-accuracy ~940 MB multilingual GGUF for 4 GB+ RAM devices.",
+      "version": "qwen2.5-1.5b-v1",
+      "url": "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+      "sha256": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+      "size_bytes": 986048768,
+      "min_ram_mb": 4096,
+      "system_prompt": "You are an expert short-form video editor. Analyze the timestamped transcript chunk and return strict JSON matching the requested schema, selecting compelling standalone highlight clips.",
+      "max_chars_per_chunk": 3200
+    }
+  ]
+}

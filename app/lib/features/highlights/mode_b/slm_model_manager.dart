@@ -59,11 +59,14 @@ class SlmModelManager {
   final DeviceCapabilityChecker _capabilityChecker;
 
   String resolveModelPath(String modelsDir, SlmModelConfigDto config) {
-    final safeVersion = config.version.replaceAll(
+    final rawKey = config.id.trim().isNotEmpty
+        ? '${config.id.trim()}-${config.version}'
+        : config.version;
+    final safeKey = rawKey.replaceAll(
       RegExp(r'[^a-zA-Z0-9._-]'),
       '_',
     );
-    return '$modelsDir/clipforge-slm-$safeVersion.gguf';
+    return '$modelsDir/clipforge-slm-$safeKey.gguf';
   }
 
   Future<SlmModelStatus> inspectStatus({
@@ -96,7 +99,13 @@ class SlmModelManager {
     }
 
     final partFile = File('$modelPath.part');
-    final partBytes = await partFile.exists() ? await partFile.length() : 0;
+    var partBytes = await partFile.exists() ? await partFile.length() : 0;
+    for (var i = 0; i < 8; i++) {
+      final slice = File('$modelPath.part.$i');
+      if (await slice.exists()) {
+        partBytes += await slice.length();
+      }
+    }
 
     if (!ramOk) {
       return SlmModelStatus(
@@ -143,7 +152,13 @@ class SlmModelManager {
 
     final modelPath = resolveModelPath(modelsDir, config);
     final partFile = File('$modelPath.part');
-    final existingPart = await partFile.exists() ? await partFile.length() : 0;
+    var existingPart = await partFile.exists() ? await partFile.length() : 0;
+    for (var i = 0; i < 8; i++) {
+      final slice = File('$modelPath.part.$i');
+      if (await slice.exists()) {
+        existingPart += await slice.length();
+      }
+    }
     final remainingBytes = (config.sizeBytes - existingPart).clamp(
       0,
       config.sizeBytes,
@@ -216,6 +231,12 @@ class SlmModelManager {
     }
     if (await part.exists()) {
       await part.delete();
+    }
+    for (var i = 0; i < 8; i++) {
+      final slice = File('$modelPath.part.$i');
+      if (await slice.exists()) {
+        await slice.delete();
+      }
     }
   }
 }

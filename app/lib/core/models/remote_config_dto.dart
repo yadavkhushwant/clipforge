@@ -20,7 +20,12 @@ abstract class TierLimitsDto with _$TierLimitsDto {
 
 @freezed
 abstract class SlmModelConfigDto with _$SlmModelConfigDto {
+  const SlmModelConfigDto._();
+
   const factory SlmModelConfigDto({
+    @Default('') String id,
+    @Default('') String name,
+    @Default('') String description,
     required String version,
     required String url,
     required String sha256,
@@ -36,6 +41,11 @@ abstract class SlmModelConfigDto with _$SlmModelConfigDto {
 
   factory SlmModelConfigDto.fromJson(Map<String, dynamic> json) =>
       _$SlmModelConfigDtoFromJson(json);
+
+  String get effectiveId => id.trim().isNotEmpty ? id.trim() : version;
+
+  String get displayName =>
+      name.trim().isNotEmpty ? name.trim() : 'Local SLM ($version)';
 }
 
 @freezed
@@ -91,18 +101,36 @@ abstract class RenderConfigDto with _$RenderConfigDto {
 
 @freezed
 abstract class RemoteConfigDto with _$RemoteConfigDto {
+  const RemoteConfigDto._();
+
   const factory RemoteConfigDto({
     required Map<String, TierLimitsDto> tiers,
     @JsonKey(name: 'slm_model') required SlmModelConfigDto slmModel,
+    @JsonKey(name: 'slm_models')
+    @Default(<SlmModelConfigDto>[])
+    List<SlmModelConfigDto> slmModels,
     @JsonKey(name: 'quota_reservation_ttl_seconds')
     required int quotaReservationTtlSeconds,
     @Default(IngestConfigDto()) IngestConfigDto ingest,
-    @JsonKey(name: 'mode_a')
-    @Default(ModeAConfigDto())
-    ModeAConfigDto modeA,
+    @JsonKey(name: 'mode_a') @Default(ModeAConfigDto()) ModeAConfigDto modeA,
     @Default(RenderConfigDto()) RenderConfigDto render,
   }) = _RemoteConfigDto;
 
   factory RemoteConfigDto.fromJson(Map<String, dynamic> json) =>
       _$RemoteConfigDtoFromJson(json);
+
+  List<SlmModelConfigDto> get availableSlmModels =>
+      slmModels.isNotEmpty ? slmModels : [slmModel];
+
+  SlmModelConfigDto resolveSlmModel(String? selectedId) {
+    final models = availableSlmModels;
+    final cleanId = selectedId?.trim() ?? '';
+    if (cleanId.isNotEmpty) {
+      final match = models.where((m) => m.effectiveId == cleanId).firstOrNull;
+      if (match != null) {
+        return match;
+      }
+    }
+    return slmModel;
+  }
 }

@@ -113,6 +113,8 @@ void main() {
           },
         },
         'slm_model': {
+          'id': 'qwen-05b',
+          'name': 'Qwen 0.5B',
           'version': 'v2',
           'url': 'https://example.com/m2.gguf',
           'sha256': 'def',
@@ -121,6 +123,26 @@ void main() {
           'system_prompt': 'Custom prompt',
           'max_chars_per_chunk': 1800,
         },
+        'slm_models': [
+          {
+            'id': 'qwen-05b',
+            'name': 'Qwen 0.5B',
+            'version': 'v2',
+            'url': 'https://example.com/m2.gguf',
+            'sha256': 'def',
+            'size_bytes': 200,
+            'min_ram_mb': 2048,
+          },
+          {
+            'id': 'llama-1b',
+            'name': 'Llama 3.2 1B',
+            'version': 'v1',
+            'url': 'https://example.com/llama.gguf',
+            'sha256': 'ghi',
+            'size_bytes': 800,
+            'min_ram_mb': 3072,
+          },
+        ],
         'quota_reservation_ttl_seconds': 600,
         'ingest': {
           'youtube_enabled': false,
@@ -154,6 +176,8 @@ void main() {
       expect(full.render.preferGblur, isTrue);
       expect(full.render.bitrate1080p, '5500k');
       expect(full.slmModel.systemPrompt, 'Custom prompt');
+      expect(full.availableSlmModels, hasLength(2));
+      expect(full.resolveSlmModel('llama-1b').displayName, 'Llama 3.2 1B');
     },
   );
 

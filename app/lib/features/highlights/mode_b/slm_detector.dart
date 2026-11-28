@@ -130,9 +130,8 @@ class SlmDetector implements HighlightDetector {
         return fallback('Transcript unavailable for SLM; used Mode A instead.');
       }
 
-      if (!await _runtime.isModelLoaded()) {
-        await _runtime.loadModel(status.modelPath);
-      }
+      // Load/switch to the active model path (runtime no-ops if already loaded).
+      await _runtime.loadModel(status.modelPath);
 
       final cfg = input.config;
       final basePrompt = modelConfig.systemPrompt.trim().isNotEmpty

@@ -13,6 +13,9 @@ class TierLimitsSchema(BaseModel):
 
 
 class SlmModelConfigSchema(BaseModel):
+    id: str = ""
+    name: str = ""
+    description: str = ""
     version: str
     url: str
     sha256: str
@@ -50,6 +53,7 @@ class RenderConfigSchema(BaseModel):
 class ConfigResponse(BaseModel):
     tiers: dict[Literal["free", "pro"], TierLimitsSchema]
     slm_model: SlmModelConfigSchema
+    slm_models: list[SlmModelConfigSchema] = Field(default_factory=list)
     quota_reservation_ttl_seconds: int
     ingest: IngestConfigSchema
     mode_a: ModeAConfigSchema

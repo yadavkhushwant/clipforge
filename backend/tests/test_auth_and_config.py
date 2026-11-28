@@ -54,7 +54,13 @@ async def test_get_config_returns_configured_tiers(
         "max_resolution": 1080,
         "slm_unlocked": True,
     }
-    assert body["slm_model"]["version"] == test_settings.slm_model_version
+    assert body["slm_model"]["id"] == "qwen2.5-0.5b-q4"
+    assert len(body["slm_models"]) == 3
+    assert {m["id"] for m in body["slm_models"]} == {
+        "qwen2.5-0.5b-q4",
+        "llama-3.2-1b-q4",
+        "qwen2.5-1.5b-q4",
+    }
     assert "system_prompt" in body["slm_model"]
     assert body["slm_model"]["max_chars_per_chunk"] == 2400
 
