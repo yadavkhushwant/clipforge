@@ -148,6 +148,28 @@ class YoutubeExplodeSource implements YouTubeSource {
   }
 
   @override
+  Future<String?> resolvePreviewUrl(String videoId) async {
+    final resolvedId = extractYouTubeVideoId(videoId) ?? videoId;
+    try {
+      final manifest = await _yt.videos.streamsClient.getManifest(resolvedId);
+      final muxedMp4 = manifest.muxed
+          .where((s) => s.container.name.toLowerCase() == 'mp4')
+          .toList();
+      final pool = muxedMp4.isNotEmpty ? muxedMp4 : manifest.muxed.toList();
+      if (pool.isEmpty) {
+        return null;
+      }
+      pool.sort(
+        (a, b) => a.videoResolution.height.compareTo(b.videoResolution.height),
+      );
+      return pool.first.url.toString();
+    } catch (e) {
+      AppLogger.warn('Ingest', 'Preview URL lookup failed', e);
+      return null;
+    }
+  }
+
+  @override
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,

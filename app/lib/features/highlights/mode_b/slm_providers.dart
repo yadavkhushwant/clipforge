@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/interfaces/slm_runtime.dart';
 import '../../../core/interfaces/youtube_source.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../core/models/remote_config_dto.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../ingest/resumable_downloader.dart';
@@ -105,6 +106,11 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
 
   @override
   SlmModelDownloadState build() {
+    ref.listen(remoteConfigProvider, (_, next) {
+      if (next.hasValue) {
+        unawaited(refreshStatus());
+      }
+    });
     ref.onDispose(() {
       _cancelToken?.cancel();
       _sub?.cancel();
@@ -114,7 +120,12 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
   }
 
   Future<SlmModelConfigDto?> _readConfig() async {
-    return ref.read(remoteConfigProvider).value?.data.slmModel;
+    final current = ref.read(remoteConfigProvider).value;
+    if (current != null) {
+      return current.data.slmModel;
+    }
+    final loaded = await ref.read(remoteConfigProvider.future);
+    return loaded?.data.slmModel;
   }
 
   Future<void> refreshStatus() async {
@@ -127,11 +138,7 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     final status = await ref
         .read(slmModelManagerProvider)
         .inspectStatus(config: config, modelsDir: modelsDir);
-    state = state.copyWith(
-      isLoading: false,
-      status: status,
-      clearError: true,
-    );
+    state = state.copyWith(isLoading: false, status: status, clearError: true);
   }
 
   Future<void> startOrResumeDownload() async {
@@ -150,6 +157,10 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     _cancelToken = IngestCancelToken();
     final modelsDir = await ref.read(slmModelsDirectoryProvider)();
 
+    AppLogger.info(
+      'SlmDownload',
+      'Starting GGUF model download version=${config.version} url=${config.url}',
+    );
     state = state.copyWith(isDownloading: true, clearError: true);
 
     final stream = ref
@@ -167,10 +178,17 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
           isDownloading: !progress.isComplete,
         );
         if (progress.isComplete) {
+          AppLogger.info('SlmDownload', 'GGUF model download complete.');
           unawaited(refreshStatus());
         }
       },
-      onError: (Object error) {
+      onError: (Object error, StackTrace stackTrace) {
+        AppLogger.error(
+          'SlmDownload',
+          'GGUF download failed',
+          error,
+          stackTrace,
+        );
         final msg = error is SlmModelException
             ? error.userMessage
             : (error is IngestFailure

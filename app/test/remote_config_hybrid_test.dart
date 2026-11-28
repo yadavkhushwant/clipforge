@@ -62,6 +62,9 @@ class _FakeYouTubeNoop implements YouTubeSource {
       throw UnimplementedError();
 
   @override
+  Future<String?> resolvePreviewUrl(String videoId) async => null;
+
+  @override
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,

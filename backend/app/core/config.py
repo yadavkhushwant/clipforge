@@ -121,7 +121,7 @@ class Settings(BaseSettings):
     slm_model_url: str = "https://example.com/models/clipforge-slm.gguf"
     slm_model_sha256: str = "replace-with-sha256-checksum"
     slm_model_size_bytes: int = 0
-    slm_min_ram_mb: int = 4096
+    slm_min_ram_mb: int = 2048
     slm_model_version: str = "v1"
     slm_system_prompt: str = DEFAULT_SLM_SYSTEM_PROMPT
     slm_max_chars_per_chunk: int = 2400

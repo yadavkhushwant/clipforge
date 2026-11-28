@@ -68,6 +68,12 @@ void main() {
     addTearDown(() => server.close(force: true));
 
     server.listen((req) async {
+      if (req.uri.path == '/model.gguf') {
+        req.response.statusCode = HttpStatus.found;
+        req.response.headers.set(HttpHeaders.locationHeader, '/cdn/model.gguf');
+        await req.response.close();
+        return;
+      }
       final range = req.headers.value(HttpHeaders.rangeHeader);
       if (range != null && range.startsWith('bytes=')) {
         final start = int.parse(range.replaceFirst('bytes=', '').split('-').first);

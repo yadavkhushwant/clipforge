@@ -8,8 +8,14 @@ import '../../core/network/api_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/highlights_controller.dart';
 import '../ingest/ingest_controller.dart';
+import '../ingest/media_storage_manager.dart';
 import 'ffmpeg_video_renderer.dart';
 import 'media_export_service.dart';
+
+final savedReelsProvider = FutureProvider<List<SavedReelInfo>>((ref) async {
+  final dir = await ref.watch(ingestDirectoryResolverProvider)();
+  return ref.watch(mediaStorageManagerProvider).listSavedReels(mediaDir: dir);
+});
 
 final videoRendererProvider = Provider<VideoRenderer>(
   (ref) => FfmpegVideoRenderer(),
@@ -152,6 +158,27 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     updateRange(state.trimStart, state.trimEnd + delta);
   }
 
+  void updateVideoDuration(Duration actualDuration) {
+    if (actualDuration <= Duration.zero ||
+        actualDuration == state.videoDuration) {
+      return;
+    }
+    var start = state.trimStart;
+    var end = state.trimEnd;
+    if (start >= actualDuration) {
+      start = Duration.zero;
+    }
+    if (end > actualDuration || end <= start) {
+      final candidateEnd = start + const Duration(seconds: 20);
+      end = candidateEnd <= actualDuration ? candidateEnd : actualDuration;
+    }
+    state = state.copyWith(
+      videoDuration: actualDuration,
+      trimStart: start,
+      trimEnd: end,
+    );
+  }
+
   Future<void> startRender() async {
     if (state.status == TrimRenderStatus.rendering ||
         state.status == TrimRenderStatus.reservingQuota) {
@@ -258,6 +285,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
           final commit = await ref
               .read(apiClientProvider)
               .commitQuota(reservationId);
+          unawaited(_pruneSourceCacheSafely(video.videoId));
           state = state.copyWith(
             progress: 1.0,
             stageLabel: _stageLabel(RenderStage.completed),
@@ -267,6 +295,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
           );
         } on ApiClientException catch (e) {
           AppLogger.warn('Render', 'Quota commit failed after render', e);
+          unawaited(_pruneSourceCacheSafely(video.videoId));
           state = state.copyWith(
             progress: 1.0,
             stageLabel: _stageLabel(RenderStage.completed),
@@ -304,6 +333,18 @@ class TrimRenderController extends Notifier<TrimRenderState> {
         }
       },
     );
+  }
+
+  Future<void> _pruneSourceCacheSafely(String activeVideoId) async {
+    try {
+      final dir = await ref.read(ingestDirectoryResolverProvider)();
+      await ref
+          .read(mediaStorageManagerProvider)
+          .pruneOldSources(mediaDir: dir, keepVideoId: activeVideoId);
+      ref.invalidate(savedReelsProvider);
+    } catch (e) {
+      AppLogger.warn('Render', 'Source cache prune failed', e);
+    }
   }
 
   Future<void> _releaseReservationSafely(String reservationId) async {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../core/interfaces/youtube_source.dart';
+import '../../core/logging/app_logger.dart';
 
 /// Downloads a remote media URL to [destinationPath] using a `.part` file and
 /// HTTP `Range` headers so interrupted downloads can resume cleanly.
@@ -10,6 +11,47 @@ class ResumableDownloader {
     : _httpClient = httpClient ?? HttpClient();
 
   final HttpClient _httpClient;
+
+  static const _redirectCodes = {301, 302, 303, 307, 308};
+
+  Future<HttpClientResponse> _getFollowingRedirects(
+    Uri url, {
+    required int offset,
+    int maxRedirects = 8,
+  }) async {
+    var currentUrl = url;
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final request = await _httpClient.getUrl(currentUrl);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.userAgentHeader, 'ClipForge/1.0');
+      if (offset > 0) {
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
+      }
+      final response = await request.close();
+      if (_redirectCodes.contains(response.statusCode)) {
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        await response.drain<void>();
+        if (location == null || location.isEmpty) {
+          throw const IngestFailure(
+            kind: IngestFailureKind.networkError,
+            userMessage:
+                'Download server returned a redirect without a target URL.',
+          );
+        }
+        currentUrl = currentUrl.resolve(location);
+        AppLogger.info(
+          'Downloader',
+          'Redirect (${response.statusCode}) hop=${hop + 1} -> ${currentUrl.host}',
+        );
+        continue;
+      }
+      return response;
+    }
+    throw const IngestFailure(
+      kind: IngestFailureKind.networkError,
+      userMessage: 'Too many redirects while starting download.',
+    );
+  }
 
   Stream<DownloadProgress> download({
     required Uri url,
@@ -30,14 +72,11 @@ class ResumableDownloader {
       );
     }
 
-    HttpClientRequest request;
     HttpClientResponse response;
     try {
-      request = await _httpClient.getUrl(url);
-      if (existingOffset > 0) {
-        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$existingOffset-');
-      }
-      response = await request.close();
+      response = await _getFollowingRedirects(url, offset: existingOffset);
+    } on IngestFailure {
+      rethrow;
     } on SocketException catch (e) {
       throw IngestFailure(
         kind: IngestFailureKind.networkError,
@@ -51,20 +90,29 @@ class ResumableDownloader {
         userMessage: 'Download timed out. Retry to resume.',
         technicalDetail: e.message,
       );
+    } on HttpException catch (e) {
+      throw IngestFailure(
+        kind: IngestFailureKind.networkError,
+        userMessage: 'HTTP error during download: ${e.message}',
+        technicalDetail: e.message,
+      );
     }
 
     if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
         existingOffset > 0) {
-      // Existing .part is already >= remote size; verify or restart cleanly.
+      // Existing .part is already >= remote size; restart cleanly.
       await response.drain<void>();
       existingOffset = 0;
-      request = await _httpClient.getUrl(url);
-      response = await request.close();
+      response = await _getFollowingRedirects(url, offset: 0);
     }
 
     if (response.statusCode != HttpStatus.ok &&
         response.statusCode != HttpStatus.partialContent) {
       await response.drain<void>();
+      AppLogger.warn(
+        'Downloader',
+        'Download rejected host=${url.host} status=${response.statusCode}',
+      );
       throw IngestFailure(
         kind: IngestFailureKind.networkError,
         userMessage:
@@ -102,7 +150,8 @@ class ResumableDownloader {
         if (cancelToken?.isCancelled ?? false) {
           throw const IngestFailure(
             kind: IngestFailureKind.cancelled,
-            userMessage: 'Download paused. Progress is saved so you can resume.',
+            userMessage:
+                'Download paused. Progress is saved so you can resume.',
           );
         }
         sink.add(chunk);

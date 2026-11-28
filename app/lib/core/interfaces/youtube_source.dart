@@ -179,6 +179,8 @@ abstract class YouTubeSource {
     required CaptionTrackInfo track,
   });
 
+  Future<String?> resolvePreviewUrl(String videoId);
+
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,

@@ -83,6 +83,9 @@ class FakeYouTubeSource implements YouTubeSource {
   }
 
   @override
+  Future<String?> resolvePreviewUrl(String videoId) async => null;
+
+  @override
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,

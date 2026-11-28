@@ -59,7 +59,10 @@ class SlmModelManager {
   final DeviceCapabilityChecker _capabilityChecker;
 
   String resolveModelPath(String modelsDir, SlmModelConfigDto config) {
-    final safeVersion = config.version.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final safeVersion = config.version.replaceAll(
+      RegExp(r'[^a-zA-Z0-9._-]'),
+      '_',
+    );
     return '$modelsDir/clipforge-slm-$safeVersion.gguf';
   }
 
@@ -123,10 +126,11 @@ class SlmModelManager {
     required String modelsDir,
     IngestCancelToken? cancelToken,
   }) async* {
-    final uri = Uri.tryParse(config.url);
-    if (uri == null || !uri.hasScheme || config.url.contains('example.com')) {
+    final trimmedUrl = config.url.trim();
+    final uri = Uri.tryParse(trimmedUrl);
+    if (uri == null || !uri.hasScheme || trimmedUrl.contains('example.com')) {
       throw const SlmModelException(
-        'No GGUF model download URL is configured on the backend yet.',
+        'No GGUF model download URL is configured on your backend yet (still set to example.com). Update SLM_MODEL_URL on your backend/Render and tap Refresh Entitlement & Config.',
       );
     }
 
@@ -140,7 +144,10 @@ class SlmModelManager {
     final modelPath = resolveModelPath(modelsDir, config);
     final partFile = File('$modelPath.part');
     final existingPart = await partFile.exists() ? await partFile.length() : 0;
-    final remainingBytes = (config.sizeBytes - existingPart).clamp(0, config.sizeBytes);
+    final remainingBytes = (config.sizeBytes - existingPart).clamp(
+      0,
+      config.sizeBytes,
+    );
 
     if (remainingBytes > 0) {
       final freeBytes = await _capabilityChecker.getFreeStorageBytes(modelsDir);

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/providers/app_providers.dart';
+import '../render/clip_video_player.dart';
 import 'ingest_controller.dart';
 
 class IngestScreen extends ConsumerStatefulWidget {
@@ -178,7 +179,10 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
                 state: state,
                 onSelectTrack: controller.selectCaptionTrack,
                 onImportLocalCaptions: controller.importLocalCaptions,
+                onPreviewVideo: controller.loadPreviewStream,
                 onDownloadOrResume: controller.startOrResumeDownload,
+                onRedownload: () =>
+                    controller.startOrResumeDownload(forceRedownload: true),
                 onPause: controller.pauseDownload,
               ),
             ],
@@ -267,7 +271,9 @@ class _SelectedVideoCard extends StatelessWidget {
     required this.state,
     required this.onSelectTrack,
     required this.onImportLocalCaptions,
+    required this.onPreviewVideo,
     required this.onDownloadOrResume,
+    required this.onRedownload,
     required this.onPause,
   });
 
@@ -275,7 +281,9 @@ class _SelectedVideoCard extends StatelessWidget {
   final IngestState state;
   final ValueChanged<CaptionTrackInfo> onSelectTrack;
   final VoidCallback onImportLocalCaptions;
+  final VoidCallback onPreviewVideo;
   final VoidCallback onDownloadOrResume;
+  final VoidCallback onRedownload;
   final VoidCallback onPause;
 
   @override
@@ -294,6 +302,54 @@ class _SelectedVideoCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (isComplete && state.downloadedFilePath != null) ...[
+              ClipVideoPlayer(
+                filePath: state.downloadedFilePath,
+                maxHeight: 170,
+              ),
+              const SizedBox(height: 10),
+            ] else if (state.previewUrl != null) ...[
+              ClipVideoPlayer(
+                networkUrl: state.previewUrl,
+                maxHeight: 170,
+                autoPlay: true,
+              ),
+              const SizedBox(height: 10),
+            ] else if (video.thumbnailUrl != null &&
+                video.thumbnailUrl!.isNotEmpty) ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  height: 145,
+                  width: double.infinity,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        video.thumbnailUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          alignment: Alignment.center,
+                          child: const Icon(Icons.movie_outlined, size: 40),
+                        ),
+                      ),
+                      Container(color: Colors.black26),
+                      Center(
+                        child: state.isLoadingPreview
+                            ? const CircularProgressIndicator()
+                            : FilledButton.icon(
+                                onPressed: onPreviewVideo,
+                                icon: const Icon(Icons.play_arrow),
+                                label: const Text('Preview Video'),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Text(
               video.title,
               style: theme.textTheme.titleMedium?.copyWith(
@@ -308,6 +364,27 @@ class _SelectedVideoCard extends StatelessWidget {
                 fontWeight: FontWeight.w500,
               ),
             ),
+            if (!isComplete &&
+                state.previewUrl == null &&
+                (video.thumbnailUrl == null ||
+                    video.thumbnailUrl!.isEmpty)) ...[
+              const SizedBox(height: 6),
+              TextButton.icon(
+                onPressed: state.isLoadingPreview ? null : onPreviewVideo,
+                icon: state.isLoadingPreview
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_circle_outline, size: 18),
+                label: Text(
+                  state.isLoadingPreview
+                      ? 'Loading preview...'
+                      : 'Preview YouTube Video',
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -374,13 +451,28 @@ class _SelectedVideoCard extends StatelessWidget {
                 label: const Text('Pause Download'),
               )
             else if (isComplete)
-              Chip(
-                avatar: const Icon(Icons.check_circle_outline),
-                label: Text(
-                  video.channelId == 'local'
-                      ? 'Local video ready: ${state.downloadedFilePath}'
-                      : 'Downloaded: ${state.downloadedFilePath}',
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Chip(
+                    avatar: const Icon(Icons.check_circle_outline),
+                    label: Text(
+                      video.channelId == 'local'
+                          ? 'Local video ready: ${state.downloadedFilePath}'
+                          : state.isCachedDownload
+                          ? 'Using cached video (${_formatMb(state.cachedSizeBytes)})'
+                          : 'Downloaded: ${state.downloadedFilePath}',
+                    ),
+                  ),
+                  if (state.isCachedDownload && video.channelId != 'local')
+                    TextButton.icon(
+                      onPressed: onRedownload,
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Re-download'),
+                    ),
+                ],
               )
             else
               FilledButton.icon(
@@ -415,7 +507,7 @@ class _SelectedVideoCard extends StatelessWidget {
                   ),
                   if (isComplete)
                     FilledButton.icon(
-                      onPressed: () => context.push('/trim'),
+                      onPressed: () => context.push('/trim-render'),
                       icon: const Icon(Icons.content_cut),
                       label: const Text('Manual Trim & Render'),
                     ),
@@ -434,6 +526,13 @@ class _SelectedVideoCard extends StatelessWidget {
       VideoLicense.standard => 'Standard License',
       VideoLicense.unknown => 'License Unknown',
     };
+  }
+
+  static String _formatMb(int? bytes) {
+    if (bytes == null || bytes <= 0) {
+      return 'cached';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   static String _progressLabel(DownloadProgress p) {

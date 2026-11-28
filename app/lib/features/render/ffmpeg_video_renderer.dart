@@ -124,125 +124,152 @@ class FfmpegVideoRenderer implements VideoRenderer {
       if (primaryCodec != 'mpeg4') 'mpeg4',
     ];
 
-    String? lastFailure;
-    for (var i = 0; i < codecsToTry.length; i++) {
-      if (_cancelRequested) {
-        throw const RenderFailure(
-          userMessage: 'Render cancelled.',
-          isCancelled: true,
-        );
-      }
-
-      final partFile = File(partOutputPath);
-      if (await partFile.exists()) {
-        await partFile.delete();
-      }
-
-      final codec = codecsToTry[i];
-      final args = _commandBuilder.buildArguments(
-        sourceVideoPath: request.sourceVideoPath,
-        outputPath: partOutputPath,
-        assSubtitlePath: assPath,
-        start: request.start,
-        duration: request.clipDuration,
-        targetHeight: request.targetHeight,
-        videoCodec: codec,
-        blurMode: blurMode,
-        bitrate720p: request.bitrate720p,
-        bitrate1080p: request.bitrate1080p,
-      );
-      AppLogger.info(
-        'FFmpeg',
-        'Attempt ${i + 1}/${codecsToTry.length} codec=$codec height=${request.targetHeight} start=${request.start.inMilliseconds}ms dur=${request.clipDuration.inMilliseconds}ms',
-      );
-
-      final progressController = StreamController<RenderProgress>();
-      final completer = Completer<FFmpegSession>();
-
-      final session = await FFmpegKit.executeWithArgumentsAsync(
-        args,
-        (completedSession) {
-          if (!completer.isCompleted) {
-            completer.complete(completedSession);
-          }
-          if (!progressController.isClosed) {
-            progressController.close();
-          }
-        },
-        null,
-        (stats) {
-          final totalMs = request.clipDuration.inMilliseconds;
-          final currentMs = stats.getTime();
-          if (totalMs > 0 && !progressController.isClosed) {
-            final frac = (currentMs / totalMs).clamp(0.05, 0.95);
-            progressController.add(
-              RenderProgress(
-                fraction: frac,
-                stage: RenderStage.rendering,
-                outputPath: request.outputPath,
-                elapsed: Duration(milliseconds: currentMs),
-              ),
-            );
-          }
-        },
-      );
-
-      _activeSessionId = session.getSessionId();
-      await for (final event in progressController.stream) {
-        yield event;
-      }
-
-      final finished = await completer.future;
-      final rc = await finished.getReturnCode();
-
-      if (_cancelRequested || ReturnCode.isCancel(rc)) {
-        _activeSessionId = null;
-        throw const RenderFailure(
-          userMessage: 'Render cancelled.',
-          isCancelled: true,
-        );
-      }
-
-      if (ReturnCode.isSuccess(rc) && await partFile.exists()) {
-        _activeSessionId = null;
-        yield RenderProgress(
-          fraction: 0.98,
-          stage: RenderStage.finalizing,
-          outputPath: request.outputPath,
-          elapsed: request.clipDuration,
-        );
-
-        if (await outFile.exists()) {
-          await outFile.delete();
+    try {
+      String? lastFailure;
+      for (var i = 0; i < codecsToTry.length; i++) {
+        if (_cancelRequested) {
+          throw const RenderFailure(
+            userMessage: 'Render cancelled.',
+            isCancelled: true,
+          );
         }
-        await partFile.rename(request.outputPath);
 
-        yield RenderProgress(
-          fraction: 1.0,
-          stage: RenderStage.completed,
-          outputPath: request.outputPath,
-          elapsed: request.clipDuration,
-          isComplete: true,
+        final partFile = File(partOutputPath);
+        if (await partFile.exists()) {
+          await partFile.delete();
+        }
+
+        final codec = codecsToTry[i];
+        final args = _commandBuilder.buildArguments(
+          sourceVideoPath: request.sourceVideoPath,
+          outputPath: partOutputPath,
+          assSubtitlePath: assPath,
+          start: request.start,
+          duration: request.clipDuration,
+          targetHeight: request.targetHeight,
+          videoCodec: codec,
+          blurMode: blurMode,
+          bitrate720p: request.bitrate720p,
+          bitrate1080p: request.bitrate1080p,
         );
-        return;
+        AppLogger.info(
+          'FFmpeg',
+          'Attempt ${i + 1}/${codecsToTry.length} codec=$codec height=${request.targetHeight} start=${request.start.inMilliseconds}ms dur=${request.clipDuration.inMilliseconds}ms',
+        );
+
+        final progressController = StreamController<RenderProgress>();
+        final completer = Completer<FFmpegSession>();
+
+        final session = await FFmpegKit.executeWithArgumentsAsync(
+          args,
+          (completedSession) {
+            if (!completer.isCompleted) {
+              completer.complete(completedSession);
+            }
+            if (!progressController.isClosed) {
+              progressController.close();
+            }
+          },
+          null,
+          (stats) {
+            final totalMs = request.clipDuration.inMilliseconds;
+            final currentMs = stats.getTime();
+            if (totalMs > 0 && !progressController.isClosed) {
+              final frac = (currentMs / totalMs).clamp(0.05, 0.95);
+              progressController.add(
+                RenderProgress(
+                  fraction: frac,
+                  stage: RenderStage.rendering,
+                  outputPath: request.outputPath,
+                  elapsed: Duration(milliseconds: currentMs),
+                ),
+              );
+            }
+          },
+        );
+
+        _activeSessionId = session.getSessionId();
+        await for (final event in progressController.stream) {
+          yield event;
+        }
+
+        final finished = await completer.future;
+        final rc = await finished.getReturnCode();
+
+        if (_cancelRequested || ReturnCode.isCancel(rc)) {
+          _activeSessionId = null;
+          throw const RenderFailure(
+            userMessage: 'Render cancelled.',
+            isCancelled: true,
+          );
+        }
+
+        if (ReturnCode.isSuccess(rc) && await partFile.exists()) {
+          _activeSessionId = null;
+          yield RenderProgress(
+            fraction: 0.98,
+            stage: RenderStage.finalizing,
+            outputPath: request.outputPath,
+            elapsed: request.clipDuration,
+          );
+
+          if (await outFile.exists()) {
+            await outFile.delete();
+          }
+          await partFile.rename(request.outputPath);
+
+          yield RenderProgress(
+            fraction: 1.0,
+            stage: RenderStage.completed,
+            outputPath: request.outputPath,
+            elapsed: request.clipDuration,
+            isComplete: true,
+          );
+          return;
+        }
+
+        final logs = await finished.getAllLogsAsString();
+        lastFailure = _summarizeFailureLog(logs, rc?.getValue(), codec);
+        AppLogger.warn('FFmpeg', 'Render attempt failed: $lastFailure');
+        if (logs != null && logs.trim().isNotEmpty) {
+          final tail = logs
+              .trim()
+              .split('\n')
+              .reversed
+              .take(15)
+              .toList()
+              .reversed
+              .join('\n');
+          AppLogger.warn('FFmpegLogs', tail);
+        }
       }
 
-      final logs = await finished.getAllLogsAsString();
-      lastFailure = _summarizeFailureLog(logs, rc?.getValue(), codec);
-      AppLogger.warn('FFmpeg', 'Render attempt failed: $lastFailure');
-      if (logs != null && logs.trim().isNotEmpty) {
-        final tail = logs.trim().split('\n').reversed.take(15).toList().reversed.join('\n');
-        AppLogger.warn('FFmpegLogs', tail);
+      _activeSessionId = null;
+      AppLogger.error('FFmpeg', 'All render attempts failed: $lastFailure');
+      throw RenderFailure(
+        userMessage:
+            'On-device rendering failed (${lastFailure ?? 'unknown error'}).',
+        technicalDetail: lastFailure,
+      );
+    } finally {
+      await _cleanupScratchFiles(assPath: assPath, partOutputPath: partOutputPath);
+    }
+  }
+
+  Future<void> _cleanupScratchFiles({
+    required String assPath,
+    required String partOutputPath,
+  }) async {
+    for (final path in [assPath, partOutputPath]) {
+      try {
+        final f = File(path);
+        if (await f.exists()) {
+          await f.delete();
+        }
+      } catch (e) {
+        AppLogger.warn('FFmpeg', 'Could not delete scratch file $path', e);
       }
     }
-
-    _activeSessionId = null;
-    AppLogger.error('FFmpeg', 'All render attempts failed: $lastFailure');
-    throw RenderFailure(
-      userMessage:
-          'On-device rendering failed (${lastFailure ?? 'unknown error'}).',
-      technicalDetail: lastFailure,
-    );
   }
 
   String _summarizeFailureLog(String? logs, int? returnCode, String codec) {

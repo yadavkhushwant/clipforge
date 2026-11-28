@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/interfaces/youtube_source.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/mode_b/slm_model_manager.dart';
 import '../highlights/mode_b/slm_providers.dart';
@@ -66,7 +67,9 @@ class SettingsScreen extends ConsumerWidget {
                     Text(
                       'Daily render limit: ${entitlement.limits.dailyRenderLimit}',
                     ),
-                    Text('Max resolution: ${entitlement.limits.maxResolution}p'),
+                    Text(
+                      'Max resolution: ${entitlement.limits.maxResolution}p',
+                    ),
                     Text(
                       'Local SLM mode: ${entitlement.limits.slmUnlocked ? 'Unlocked' : 'Pro only'}',
                     ),
@@ -179,12 +182,27 @@ class _SlmModelManagerCard extends ConsumerWidget {
             if (config == null)
               const Text('Sync remote config to view available GGUF model.')
             else ...[
-              Text('Version: ${config.version} • Min RAM: ${config.minRamMb} MB'),
-              if (status != null)
-                Text('Status: ${_statusLabel(status)}'),
+              Text(
+                'Version: ${config.version} • Min RAM: ${config.minRamMb} MB',
+              ),
+              Text(
+                'Source: ${Uri.tryParse(config.url)?.host ?? config.url}'
+                '${config.sizeBytes > 0 ? ' • ${(config.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB' : ''}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: config.url.contains('example.com')
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (status != null) Text('Status: ${_statusLabel(status)}'),
               if (dlState.progress != null && dlState.isDownloading) ...[
                 const SizedBox(height: 8),
                 LinearProgressIndicator(value: dlState.progress!.fraction),
+                const SizedBox(height: 4),
+                Text(
+                  _progressText(dlState.progress!),
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
               if (dlState.errorMessage != null) ...[
                 const SizedBox(height: 8),
@@ -231,11 +249,23 @@ class _SlmModelManagerCard extends ConsumerWidget {
     );
   }
 
+  static String _progressText(DownloadProgress p) {
+    final gotMb = (p.bytesReceived / (1024 * 1024)).toStringAsFixed(1);
+    final total = p.totalBytes;
+    if (total == null || total <= 0) {
+      return '$gotMb MB downloaded';
+    }
+    final totalMb = (total / (1024 * 1024)).toStringAsFixed(1);
+    final pct = ((p.fraction ?? 0) * 100).round();
+    return '$gotMb / $totalMb MB ($pct%)';
+  }
+
   static String _statusLabel(SlmModelStatus status) {
     return switch (status.installState) {
       SlmModelInstallState.installed =>
         status.checksumVerified ? 'Installed & SHA-256 verified' : 'Installed',
-      SlmModelInstallState.partiallyDownloaded => 'Partially downloaded (resumable)',
+      SlmModelInstallState.partiallyDownloaded =>
+        'Partially downloaded (resumable)',
       SlmModelInstallState.incompatibleDevice =>
         'Device RAM (${status.deviceRamMb ?? '?'} MB) below ${status.minRamMb} MB',
       SlmModelInstallState.notDownloaded => 'Not downloaded',

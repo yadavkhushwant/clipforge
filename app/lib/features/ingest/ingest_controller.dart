@@ -8,6 +8,7 @@ import '../../core/logging/app_logger.dart';
 import '../../core/providers/app_providers.dart';
 import 'caption_parser.dart';
 import 'local_media_picker.dart';
+import 'media_storage_manager.dart';
 import 'youtube_explode_source.dart';
 
 final youtubeSourceProvider = Provider<YouTubeSource>((ref) {
@@ -18,6 +19,10 @@ final youtubeSourceProvider = Provider<YouTubeSource>((ref) {
 
 final localMediaPickerProvider = Provider<LocalMediaPicker>(
   (ref) => const FilePickerLocalMediaPicker(),
+);
+
+final mediaStorageManagerProvider = Provider<MediaStorageManager>(
+  (ref) => const DeviceMediaStorageManager(),
 );
 
 typedef IngestDirectoryResolver = Future<String> Function();
@@ -45,6 +50,10 @@ class IngestState {
     this.downloadStage = DownloadStage.idle,
     this.progress,
     this.downloadedFilePath,
+    this.isCachedDownload = false,
+    this.cachedSizeBytes,
+    this.previewUrl,
+    this.isLoadingPreview = false,
     this.errorMessage,
   });
 
@@ -58,6 +67,10 @@ class IngestState {
   final DownloadStage downloadStage;
   final DownloadProgress? progress;
   final String? downloadedFilePath;
+  final bool isCachedDownload;
+  final int? cachedSizeBytes;
+  final String? previewUrl;
+  final bool isLoadingPreview;
   final String? errorMessage;
 
   IngestState copyWith({
@@ -76,6 +89,12 @@ class IngestState {
     bool clearProgress = false,
     String? downloadedFilePath,
     bool clearDownloadedFilePath = false,
+    bool? isCachedDownload,
+    int? cachedSizeBytes,
+    bool clearCachedSizeBytes = false,
+    String? previewUrl,
+    bool clearPreviewUrl = false,
+    bool? isLoadingPreview,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -98,6 +117,12 @@ class IngestState {
       downloadedFilePath: clearDownloadedFilePath
           ? null
           : (downloadedFilePath ?? this.downloadedFilePath),
+      isCachedDownload: isCachedDownload ?? this.isCachedDownload,
+      cachedSizeBytes: clearCachedSizeBytes
+          ? null
+          : (cachedSizeBytes ?? this.cachedSizeBytes),
+      previewUrl: clearPreviewUrl ? null : (previewUrl ?? this.previewUrl),
+      isLoadingPreview: isLoadingPreview ?? this.isLoadingPreview,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -159,6 +184,10 @@ class IngestController extends Notifier<IngestState> {
       downloadStage: DownloadStage.idle,
       clearProgress: true,
       clearDownloadedFilePath: true,
+      isCachedDownload: false,
+      clearCachedSizeBytes: true,
+      clearPreviewUrl: true,
+      isLoadingPreview: false,
     );
 
     try {
@@ -196,6 +225,10 @@ class IngestController extends Notifier<IngestState> {
       downloadStage: DownloadStage.idle,
       clearProgress: true,
       clearDownloadedFilePath: true,
+      isCachedDownload: false,
+      clearCachedSizeBytes: true,
+      clearPreviewUrl: true,
+      isLoadingPreview: false,
     );
 
     final source = ref.read(youtubeSourceProvider);
@@ -215,12 +248,28 @@ class IngestController extends Notifier<IngestState> {
         );
       }
 
+      final dir = await ref.read(ingestDirectoryResolverProvider)();
+      final cached = await ref
+          .read(mediaStorageManagerProvider)
+          .findCachedSource(mediaDir: dir, videoId: metadata.videoId);
+      if (cached != null) {
+        AppLogger.info(
+          'Ingest',
+          'Reusing existing cached download video=${metadata.videoId} bytes=${cached.sizeBytes}',
+        );
+      }
+
       state = state.copyWith(
         isLoading: false,
         selectedVideo: metadata,
         captionTracks: tracks,
         selectedTrackInfo: preferredTrack,
         loadedCaptions: loaded,
+        downloadStage:
+            cached != null ? DownloadStage.completed : DownloadStage.idle,
+        downloadedFilePath: cached?.path,
+        isCachedDownload: cached != null,
+        cachedSizeBytes: cached?.sizeBytes,
       );
     } on IngestFailure catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.userMessage);
@@ -252,22 +301,53 @@ class IngestController extends Notifier<IngestState> {
     }
   }
 
-  Future<void> startOrResumeDownload() async {
+  Future<void> startOrResumeDownload({bool forceRedownload = false}) async {
     final video = state.selectedVideo;
     if (video == null || state.downloadStage == DownloadStage.downloading) {
       return;
     }
+
+    final dir = await ref.read(ingestDirectoryResolverProvider)();
+    final storage = ref.read(mediaStorageManagerProvider);
+
+    if (!forceRedownload) {
+      final cached = await storage.findCachedSource(
+        mediaDir: dir,
+        videoId: video.videoId,
+      );
+      if (cached != null) {
+        AppLogger.info(
+          'Ingest',
+          'Skipping re-download; using cached video=${video.videoId}',
+        );
+        state = state.copyWith(
+          downloadStage: DownloadStage.completed,
+          downloadedFilePath: cached.path,
+          isCachedDownload: true,
+          cachedSizeBytes: cached.sizeBytes,
+          clearError: true,
+        );
+        return;
+      }
+    } else {
+      await storage.deleteSourceFiles(mediaDir: dir, videoId: video.videoId);
+    }
+
+    await storage.pruneOldSources(mediaDir: dir, keepVideoId: video.videoId);
 
     unawaited(_downloadSub?.cancel());
     _cancelToken = IngestCancelToken();
 
     final maxHeight =
         ref.read(entitlementProvider).value?.data.limits.maxResolution ?? 720;
-    final dir = await ref.read(ingestDirectoryResolverProvider)();
     final destPath = '$dir/${video.videoId}.mp4';
 
     state = state.copyWith(
       downloadStage: DownloadStage.downloading,
+      isCachedDownload: false,
+      clearCachedSizeBytes: true,
+      clearDownloadedFilePath: true,
+      clearProgress: true,
       clearError: true,
     );
 
@@ -282,12 +362,18 @@ class IngestController extends Notifier<IngestState> {
 
     _downloadSub = stream.listen(
       (progress) {
+        if (progress.isComplete) {
+          unawaited(
+            storage.pruneOldSources(mediaDir: dir, keepVideoId: video.videoId),
+          );
+        }
         state = state.copyWith(
           progress: progress,
           downloadStage: progress.isComplete
               ? DownloadStage.completed
               : DownloadStage.downloading,
           downloadedFilePath: progress.isComplete ? progress.outputPath : null,
+          isCachedDownload: false,
         );
       },
       onError: (Object error) {
@@ -310,6 +396,27 @@ class IngestController extends Notifier<IngestState> {
 
   void pauseDownload() {
     _cancelToken?.cancel();
+  }
+
+  Future<void> loadPreviewStream() async {
+    final video = state.selectedVideo;
+    if (video == null ||
+        video.channelId == 'local' ||
+        state.isLoadingPreview ||
+        state.previewUrl != null) {
+      return;
+    }
+    state = state.copyWith(isLoadingPreview: true);
+    final url = await ref
+        .read(youtubeSourceProvider)
+        .resolvePreviewUrl(video.videoId);
+    state = state.copyWith(
+      isLoadingPreview: false,
+      previewUrl: url,
+      errorMessage: url == null
+          ? 'Could not resolve stream preview; download on device to watch.'
+          : null,
+    );
   }
 
   Future<void> importLocalVideo({
