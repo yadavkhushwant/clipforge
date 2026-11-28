@@ -18,12 +18,42 @@ class SlmModelConfigSchema(BaseModel):
     sha256: str
     size_bytes: int
     min_ram_mb: int
+    system_prompt: str
+    max_chars_per_chunk: int = 2400
+
+
+class IngestConfigSchema(BaseModel):
+    youtube_enabled: bool = True
+    remote_notice: str | None = None
+    preferred_clients: list[str] = Field(default_factory=list)
+
+
+class ModeAConfigSchema(BaseModel):
+    min_clip_seconds: int = 20
+    max_clip_seconds: int = 45
+    max_clips: int = 5
+    window_step_seconds: int = 5
+    hook_phrases: dict[str, float] = Field(default_factory=dict)
+    trigger_words: dict[str, float] = Field(default_factory=dict)
+    hook_weight: float = 0.50
+    audio_weight: float = 0.30
+    scene_weight: float = 0.20
+
+
+class RenderConfigSchema(BaseModel):
+    disabled_hardware_encoders: list[str] = Field(default_factory=list)
+    prefer_gblur: bool = False
+    bitrate_720p: str = "3500k"
+    bitrate_1080p: str = "6000k"
 
 
 class ConfigResponse(BaseModel):
     tiers: dict[Literal["free", "pro"], TierLimitsSchema]
     slm_model: SlmModelConfigSchema
     quota_reservation_ttl_seconds: int
+    ingest: IngestConfigSchema
+    mode_a: ModeAConfigSchema
+    render: RenderConfigSchema
 
 
 class EntitlementResponse(BaseModel):

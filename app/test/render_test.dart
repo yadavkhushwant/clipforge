@@ -293,11 +293,24 @@ void main() {
 
       final joined = args1080.join(' ');
       expect(joined, contains('scale=1080:1920'));
-      expect(joined, contains('boxblur='));
+      expect(joined, contains('scale=36:64:flags=bicubic'));
       expect(joined, contains('format=yuv420p'));
       expect(joined, contains("ass='/tmp/sub.ass'"));
       expect(joined, contains('-c:v h264_mediacodec'));
+      expect(joined, isNot(contains('boxblur')));
       expect(joined, isNot(contains('libx264')));
+
+      final argsGblur = builder.buildArguments(
+        sourceVideoPath: '/tmp/in.mp4',
+        outputPath: '/tmp/out.mp4',
+        assSubtitlePath: '/tmp/sub.ass',
+        start: const Duration(seconds: 10),
+        duration: const Duration(seconds: 20),
+        targetHeight: 720,
+        videoCodec: iosCodec,
+        blurMode: BlurFilterMode.gblur,
+      );
+      expect(argsGblur.join(' '), contains('gblur=sigma=20'));
     },
   );
 

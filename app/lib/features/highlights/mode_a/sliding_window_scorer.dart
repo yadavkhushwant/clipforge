@@ -64,6 +64,7 @@ class SlidingWindowScorer {
           captions: captions,
           audioTimeline: audioTimeline,
           sceneTimeline: sceneTimeline,
+          config: cfg,
         );
         rawCandidates.add(
           HighlightCandidate(
@@ -85,6 +86,7 @@ class SlidingWindowScorer {
         captions: captions,
         audioTimeline: audioTimeline,
         sceneTimeline: sceneTimeline,
+        config: cfg,
       );
       return [
         HighlightCandidate(
@@ -119,6 +121,7 @@ class SlidingWindowScorer {
         captions: captions,
         audioTimeline: audioTimeline,
         sceneTimeline: sceneTimeline,
+        config: cfg,
       );
       snappedCandidates.add(
         HighlightCandidate(
@@ -155,13 +158,20 @@ class SlidingWindowScorer {
     required List<CaptionCue> captions,
     required AudioTimeline audioTimeline,
     required SceneTimeline sceneTimeline,
+    required HighlightDetectionConfig config,
   }) {
     final hasCaptions = captions.isNotEmpty;
     final hasAudio = !audioTimeline.isEmpty;
     final hasScene = !sceneTimeline.isEmpty;
 
     final hookScore = hasCaptions
-        ? hookScorer.scoreWindow(captions, start, end)
+        ? hookScorer.scoreWindow(
+            captions,
+            start,
+            end,
+            hookPhrases: config.hookPhrases,
+            triggerWords: config.triggerWords,
+          )
         : const HookWindowScore(
             score: 0.0,
             openingHookScore: 0.0,
@@ -171,9 +181,9 @@ class SlidingWindowScorer {
     final audioScore = hasAudio ? audioTimeline.scoreWindow(start, end) : 0.0;
     final sceneScore = hasScene ? sceneTimeline.scoreWindow(start, end) : 0.0;
 
-    final wHook = hasCaptions ? 0.50 : 0.0;
-    final wAudio = hasAudio ? 0.32 : 0.0;
-    final wScene = hasScene ? 0.18 : 0.0;
+    final wHook = hasCaptions ? config.hookWeight : 0.0;
+    final wAudio = hasAudio ? config.audioWeight : 0.0;
+    final wScene = hasScene ? config.sceneWeight : 0.0;
     final weightSum = wHook + wAudio + wScene;
 
     final combined = weightSum > 0

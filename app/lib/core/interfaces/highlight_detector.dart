@@ -15,6 +15,11 @@ class HighlightDetectionConfig {
     this.snapTolerance = const Duration(seconds: 4),
     this.overlapIouThreshold = 0.35,
     this.maxClips = 5,
+    this.hookPhrases = const <String, double>{},
+    this.triggerWords = const <String, double>{},
+    this.hookWeight = 0.50,
+    this.audioWeight = 0.30,
+    this.sceneWeight = 0.20,
   });
 
   final Duration minClipDuration;
@@ -23,6 +28,11 @@ class HighlightDetectionConfig {
   final Duration snapTolerance;
   final double overlapIouThreshold;
   final int maxClips;
+  final Map<String, double> hookPhrases;
+  final Map<String, double> triggerWords;
+  final double hookWeight;
+  final double audioWeight;
+  final double sceneWeight;
 }
 
 /// Ranked candidate clip returned by a [HighlightDetector].

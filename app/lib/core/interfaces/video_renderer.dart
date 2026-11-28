@@ -52,6 +52,10 @@ class RenderClipRequest {
     required this.targetHeight,
     this.captions = const [],
     this.assSubtitlePath,
+    this.disabledHardwareEncoders = const [],
+    this.preferGblur = false,
+    this.bitrate720p = '3500k',
+    this.bitrate1080p = '6000k',
   });
 
   final String sourceVideoPath;
@@ -67,6 +71,10 @@ class RenderClipRequest {
 
   final List<CaptionCue> captions;
   final String? assSubtitlePath;
+  final List<String> disabledHardwareEncoders;
+  final bool preferGblur;
+  final String bitrate720p;
+  final String bitrate1080p;
 
   Duration get clipDuration => end - start;
 }

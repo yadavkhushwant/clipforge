@@ -56,17 +56,28 @@ class HookWordScorer {
     'important': 0.12,
   };
 
-  static final _wordRegex = RegExp(r"[a-zA-Z0-9']+");
+  static final _wordRegex = RegExp(r"[\p{L}\p{M}\p{N}']+", unicode: true);
   static final _numberRegex = RegExp(r'\b\d+\b');
 
   /// Scores a single caption cue in [0.0, 1.0] and returns matched hook tokens.
-  ({double score, List<String> hooks, int wordCount}) scoreCue(CaptionCue cue) {
+  ({double score, List<String> hooks, int wordCount}) scoreCue(
+    CaptionCue cue, {
+    Map<String, double>? hookPhrases,
+    Map<String, double>? triggerWords,
+  }) {
+    final phrases = (hookPhrases != null && hookPhrases.isNotEmpty)
+        ? hookPhrases
+        : _strongPhrases;
+    final triggers = (triggerWords != null && triggerWords.isNotEmpty)
+        ? triggerWords
+        : _triggerWords;
+
     final lower = cue.text.toLowerCase();
     var points = 0.0;
     final matched = <String>[];
 
-    for (final entry in _strongPhrases.entries) {
-      if (lower.contains(entry.key)) {
+    for (final entry in phrases.entries) {
+      if (lower.contains(entry.key.toLowerCase())) {
         points += entry.value;
         matched.add(entry.key);
       }
@@ -78,7 +89,7 @@ class HookWordScorer {
         .toList(growable: false);
 
     for (final w in words) {
-      final weight = _triggerWords[w];
+      final weight = triggers[w];
       if (weight != null) {
         points += weight;
         if (!matched.contains(w)) {
@@ -120,8 +131,10 @@ class HookWordScorer {
   HookWindowScore scoreWindow(
     List<CaptionCue> cues,
     Duration start,
-    Duration end,
-  ) {
+    Duration end, {
+    Map<String, double>? hookPhrases,
+    Map<String, double>? triggerWords,
+  }) {
     if (cues.isEmpty || end <= start) {
       return const HookWindowScore(
         score: 0.0,
@@ -144,7 +157,11 @@ class HookWordScorer {
         continue;
       }
       overlapCount++;
-      final result = scoreCue(cue);
+      final result = scoreCue(
+        cue,
+        hookPhrases: hookPhrases,
+        triggerWords: triggerWords,
+      );
       totalScore += result.score;
       totalWords += result.wordCount;
       if (result.score > maxCueScore) {

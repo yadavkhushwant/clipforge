@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/highlight_detector.dart';
+import '../../core/providers/app_providers.dart';
 import '../ingest/ingest_controller.dart';
 import 'mode_a/algorithmic_highlight_detector.dart';
 import 'mode_b/slm_providers.dart';
@@ -91,6 +92,27 @@ class HighlightsController extends Notifier<HighlightsState> {
         ? video.duration
         : (cues.isNotEmpty ? cues.last.end : const Duration(minutes: 1));
 
+    final remoteModeA = ref.read(remoteConfigProvider).value?.data.modeA;
+    final detectionConfig = remoteModeA == null
+        ? const HighlightDetectionConfig()
+        : HighlightDetectionConfig(
+            minClipDuration: Duration(
+              seconds: remoteModeA.minClipSeconds.clamp(5, 120),
+            ),
+            maxClipDuration: Duration(
+              seconds: remoteModeA.maxClipSeconds.clamp(10, 180),
+            ),
+            windowStep: Duration(
+              seconds: remoteModeA.windowStepSeconds.clamp(1, 30),
+            ),
+            maxClips: remoteModeA.maxClips.clamp(1, 15),
+            hookPhrases: remoteModeA.hookPhrases,
+            triggerWords: remoteModeA.triggerWords,
+            hookWeight: remoteModeA.hookWeight,
+            audioWeight: remoteModeA.audioWeight,
+            sceneWeight: remoteModeA.sceneWeight,
+          );
+
     final input = HighlightDetectionInput(
       videoId: video.videoId,
       transcriptText: transcript,
@@ -98,6 +120,7 @@ class HighlightsController extends Notifier<HighlightsState> {
       captions: cues,
       audioRmsTimeline: audioRmsTimeline,
       sceneChangeTimeline: sceneChangeTimeline,
+      config: detectionConfig,
     );
 
     state = state.copyWith(

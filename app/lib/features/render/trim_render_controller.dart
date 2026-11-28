@@ -97,9 +97,12 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     final ingest = ref.watch(ingestControllerProvider);
     final candidate = ref.watch(highlightsControllerProvider).selectedCandidate;
 
+    final cues = ingest.loadedCaptions?.cues ?? const [];
+    final fallbackDur = candidate?.end ??
+        (cues.isNotEmpty ? cues.last.end : const Duration(seconds: 60));
     final videoDuration = (ingest.selectedVideo?.duration ?? Duration.zero) > Duration.zero
         ? ingest.selectedVideo!.duration
-        : (candidate?.end ?? const Duration(seconds: 30));
+        : fallbackDur;
 
     final initialStart = candidate?.start ?? Duration.zero;
     final rawEnd = candidate?.end ??
@@ -211,6 +214,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
 
     final targetHeight =
         ref.read(entitlementProvider).value?.data.limits.maxResolution ?? 720;
+    final remoteRender = ref.read(remoteConfigProvider).value?.data.render;
     final dir = await ref.read(ingestDirectoryResolverProvider)();
     final outputPath =
         '$dir/reel_${video.videoId}_${state.trimStart.inSeconds}_${state.trimEnd.inSeconds}.mp4';
@@ -231,6 +235,11 @@ class TrimRenderController extends Notifier<TrimRenderState> {
             channelName: video.channelName,
             targetHeight: targetHeight,
             captions: ingest.loadedCaptions?.cues ?? const [],
+            disabledHardwareEncoders:
+                remoteRender?.disabledHardwareEncoders ?? const [],
+            preferGblur: remoteRender?.preferGblur ?? false,
+            bitrate720p: remoteRender?.bitrate720p ?? '3500k',
+            bitrate1080p: remoteRender?.bitrate1080p ?? '6000k',
           ),
         );
 

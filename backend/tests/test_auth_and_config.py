@@ -55,6 +55,24 @@ async def test_get_config_returns_configured_tiers(
         "slm_unlocked": True,
     }
     assert body["slm_model"]["version"] == test_settings.slm_model_version
+    assert "system_prompt" in body["slm_model"]
+    assert body["slm_model"]["max_chars_per_chunk"] == 2400
+
+    assert body["ingest"]["youtube_enabled"] is True
+    assert body["ingest"]["remote_notice"] is None
+    assert "ios" in body["ingest"]["preferred_clients"]
+
+    assert body["mode_a"]["min_clip_seconds"] == 20
+    assert body["mode_a"]["max_clip_seconds"] == 45
+    assert body["mode_a"]["max_clips"] == 5
+    assert "here is why" in body["mode_a"]["hook_phrases"]
+    assert "सबसे बड़ी गलती" in body["mode_a"]["hook_phrases"]
+    assert body["mode_a"]["hook_weight"] == 0.50
+
+    assert body["render"]["disabled_hardware_encoders"] == []
+    assert body["render"]["prefer_gblur"] is False
+    assert body["render"]["bitrate_720p"] == "3500k"
+    assert body["render"]["bitrate_1080p"] == "6000k"
 
 
 async def test_get_entitlement_returns_signed_short_lived_token(

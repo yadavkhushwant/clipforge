@@ -52,6 +52,7 @@ dependencies:
   crypto: ^3.0.8
   llama_cpp_dart: ^0.2.2
   purchases_flutter: ^11.0.4
+  file_picker: ^13.4.1
 
 dev_dependencies:
   flutter_test:

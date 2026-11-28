@@ -25,6 +25,29 @@ class FfmpegVideoRenderer implements VideoRenderer {
   int? _activeSessionId;
   bool _cancelRequested = false;
   bool _fontsInitialized = false;
+  BlurFilterMode? _detectedBlurMode;
+
+  Future<BlurFilterMode> _resolveBlurMode() async {
+    if (_detectedBlurMode != null) {
+      return _detectedBlurMode!;
+    }
+    try {
+      final probe = await FFmpegKit.execute('-hide_banner -filters');
+      final logs = await probe.getAllLogsAsString() ?? '';
+      final hasGblur = RegExp(r'\bgblur\b').hasMatch(logs);
+      final hasAss = RegExp(r'\bass\b').hasMatch(logs);
+      AppLogger.info(
+        'FFmpeg',
+        'Filter capabilities: gblur=$hasGblur ass=$hasAss',
+      );
+      _detectedBlurMode =
+          hasGblur ? BlurFilterMode.gblur : BlurFilterMode.scaleDownUp;
+    } catch (e) {
+      AppLogger.warn('FFmpeg', 'Filter probe failed; using scaleDownUp blur', e);
+      _detectedBlurMode = BlurFilterMode.scaleDownUp;
+    }
+    return _detectedBlurMode!;
+  }
 
   Future<void> _ensureAndroidFontsConfigured() async {
     if (_fontsInitialized || !Platform.isAndroid) {
@@ -64,6 +87,8 @@ class FfmpegVideoRenderer implements VideoRenderer {
     _activeSessionId = null;
 
     await _ensureAndroidFontsConfigured();
+    final detectedBlur = await _resolveBlurMode();
+    final blurMode = request.preferGblur ? BlurFilterMode.gblur : detectedBlur;
 
     final outFile = File(request.outputPath);
     await outFile.parent.create(recursive: true);
@@ -91,6 +116,7 @@ class FfmpegVideoRenderer implements VideoRenderer {
     final primaryCodec = _commandBuilder.selectHardwareEncoder(
       isIos: Platform.isIOS || Platform.isMacOS,
       isAndroid: Platform.isAndroid,
+      disabledEncoders: request.disabledHardwareEncoders,
     );
 
     final codecsToTry = <String>[
@@ -121,6 +147,9 @@ class FfmpegVideoRenderer implements VideoRenderer {
         duration: request.clipDuration,
         targetHeight: request.targetHeight,
         videoCodec: codec,
+        blurMode: blurMode,
+        bitrate720p: request.bitrate720p,
+        bitrate1080p: request.bitrate1080p,
       );
       AppLogger.info(
         'FFmpeg',

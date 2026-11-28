@@ -42,6 +42,7 @@ class SlmDetector implements HighlightDetector {
        _isSlmEntitled = isSlmEntitled,
        _fallbackDetector =
            fallbackDetector ?? const AlgorithmicHighlightDetector(),
+       _hasCustomChunker = chunker != null,
        _chunker = chunker ?? const TranscriptChunker(),
        _validator = validator ?? const SlmHighlightSchemaValidator(),
        _snapper = snapper ?? const SentenceBoundarySnapper(),
@@ -53,6 +54,7 @@ class SlmDetector implements HighlightDetector {
   final Future<String> Function() _resolveModelsDir;
   final Future<bool> Function() _isSlmEntitled;
   final HighlightDetector _fallbackDetector;
+  final bool _hasCustomChunker;
   final TranscriptChunker _chunker;
   final SlmHighlightSchemaValidator _validator;
   final SentenceBoundarySnapper _snapper;
@@ -112,7 +114,14 @@ class SlmDetector implements HighlightDetector {
         );
       }
 
-      final chunks = _chunker.chunk(
+      final effectiveChunker = _hasCustomChunker
+          ? _chunker
+          : TranscriptChunker(
+              maxCharsPerChunk: modelConfig.maxCharsPerChunk > 0
+                  ? modelConfig.maxCharsPerChunk
+                  : 2400,
+            );
+      final chunks = effectiveChunker.chunk(
         captions: input.captions,
         fallbackTranscript: input.transcriptText,
         videoDuration: input.videoDuration,
@@ -126,8 +135,11 @@ class SlmDetector implements HighlightDetector {
       }
 
       final cfg = input.config;
+      final basePrompt = modelConfig.systemPrompt.trim().isNotEmpty
+          ? modelConfig.systemPrompt.trim()
+          : 'You select viral short-form video highlights.';
       final systemPrompt =
-          'You select viral short-form video highlights (${cfg.minClipDuration.inSeconds}-${cfg.maxClipDuration.inSeconds}s). '
+          '$basePrompt (${cfg.minClipDuration.inSeconds}-${cfg.maxClipDuration.inSeconds}s). '
           'Respond ONLY with strict JSON matching: '
           '{"highlights":[{"start_sec":number,"end_sec":number,"score":number,"title":string,"reason":string}]}.';
 

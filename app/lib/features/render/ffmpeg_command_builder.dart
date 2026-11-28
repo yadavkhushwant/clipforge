@@ -1,3 +1,8 @@
+enum BlurFilterMode {
+  scaleDownUp,
+  gblur,
+}
+
 /// Builds non-GPL FFmpeg argument lists for 9:16 reframed reels with burned-in
 /// ASS captions + credit overlay and hardware-accelerated encoding.
 class FfmpegCommandBuilder {
@@ -10,11 +15,16 @@ class FfmpegCommandBuilder {
     return (width: 720, height: 1280);
   }
 
-  String selectHardwareEncoder({required bool isIos, required bool isAndroid}) {
-    if (isIos) {
+  String selectHardwareEncoder({
+    required bool isIos,
+    required bool isAndroid,
+    List<String> disabledEncoders = const [],
+  }) {
+    final disabled = disabledEncoders.map((e) => e.toLowerCase()).toSet();
+    if (isIos && !disabled.contains('h264_videotoolbox')) {
       return 'h264_videotoolbox';
     }
-    if (isAndroid) {
+    if (isAndroid && !disabled.contains('h264_mediacodec')) {
       return 'h264_mediacodec';
     }
     return 'mpeg4';
@@ -29,16 +39,23 @@ class FfmpegCommandBuilder {
     required Duration duration,
     required int targetHeight,
     required String videoCodec,
+    BlurFilterMode blurMode = BlurFilterMode.scaleDownUp,
+    String bitrate720p = '3500k',
+    String bitrate1080p = '6000k',
   }) {
     final dims = resolveDimensions(targetHeight);
     final w = dims.width;
     final h = dims.height;
-    final bitrate = targetHeight >= 1080 ? '6000k' : '3500k';
+    final bitrate = targetHeight >= 1080 ? bitrate1080p : bitrate720p;
     final escapedAss = _escapeFilterPath(assSubtitlePath);
+
+    final blurStage = blurMode == BlurFilterMode.gblur
+        ? 'gblur=sigma=20'
+        : 'scale=36:64:flags=bicubic,scale=$w:$h:flags=bicubic';
 
     final filterComplex =
         '[0:v]split=2[bg][fg];'
-        '[bg]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,boxblur=luma_radius=18:luma_power=2:chroma_radius=9:chroma_power=1[bgblur];'
+        '[bg]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,$blurStage[bgblur];'
         '[fg]scale=$w:-2:force_original_aspect_ratio=decrease[fgscaled];'
         "[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,ass='$escapedAss',format=yuv420p[vout]";
 
