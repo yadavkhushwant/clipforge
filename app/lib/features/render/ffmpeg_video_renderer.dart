@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new_video/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_video/ffmpeg_kit_config.dart';
 import 'package:ffmpeg_kit_flutter_new_video/ffmpeg_session.dart';
 import 'package:ffmpeg_kit_flutter_new_video/return_code.dart';
 
 import '../../core/interfaces/video_renderer.dart';
+import '../../core/logging/app_logger.dart';
 import 'ass_subtitle_builder.dart';
 import 'ffmpeg_command_builder.dart';
 
@@ -22,6 +24,23 @@ class FfmpegVideoRenderer implements VideoRenderer {
 
   int? _activeSessionId;
   bool _cancelRequested = false;
+  bool _fontsInitialized = false;
+
+  Future<void> _ensureAndroidFontsConfigured() async {
+    if (_fontsInitialized || !Platform.isAndroid) {
+      return;
+    }
+    try {
+      await FFmpegKitConfig.setFontDirectoryList(
+        const ['/system/fonts', '/system/font'],
+        const {'Arial': 'Roboto', 'Sans': 'Roboto'},
+      );
+      _fontsInitialized = true;
+      AppLogger.info('FFmpeg', 'Registered Android system font directories.');
+    } catch (e) {
+      AppLogger.warn('FFmpeg', 'Failed to register Android font directories', e);
+    }
+  }
 
   @override
   Stream<RenderProgress> renderClip(RenderClipRequest request) async* {
@@ -35,9 +54,16 @@ class FfmpegVideoRenderer implements VideoRenderer {
         userMessage: 'Trim end time must be after start time.',
       );
     }
+    if (!await File(request.sourceVideoPath).exists()) {
+      throw const RenderFailure(
+        userMessage: 'Downloaded source video file not found on device.',
+      );
+    }
 
     _cancelRequested = false;
     _activeSessionId = null;
+
+    await _ensureAndroidFontsConfigured();
 
     final outFile = File(request.outputPath);
     await outFile.parent.create(recursive: true);
@@ -72,13 +98,18 @@ class FfmpegVideoRenderer implements VideoRenderer {
       if (primaryCodec != 'mpeg4') 'mpeg4',
     ];
 
-    Object? lastFailure;
+    String? lastFailure;
     for (var i = 0; i < codecsToTry.length; i++) {
       if (_cancelRequested) {
         throw const RenderFailure(
           userMessage: 'Render cancelled.',
           isCancelled: true,
         );
+      }
+
+      final partFile = File(partOutputPath);
+      if (await partFile.exists()) {
+        await partFile.delete();
       }
 
       final codec = codecsToTry[i];
@@ -90,6 +121,10 @@ class FfmpegVideoRenderer implements VideoRenderer {
         duration: request.clipDuration,
         targetHeight: request.targetHeight,
         videoCodec: codec,
+      );
+      AppLogger.info(
+        'FFmpeg',
+        'Attempt ${i + 1}/${codecsToTry.length} codec=$codec height=${request.targetHeight} start=${request.start.inMilliseconds}ms dur=${request.clipDuration.inMilliseconds}ms',
       );
 
       final progressController = StreamController<RenderProgress>();
@@ -139,7 +174,7 @@ class FfmpegVideoRenderer implements VideoRenderer {
         );
       }
 
-      if (ReturnCode.isSuccess(rc)) {
+      if (ReturnCode.isSuccess(rc) && await partFile.exists()) {
         _activeSessionId = null;
         yield RenderProgress(
           fraction: 0.98,
@@ -151,7 +186,7 @@ class FfmpegVideoRenderer implements VideoRenderer {
         if (await outFile.exists()) {
           await outFile.delete();
         }
-        await File(partOutputPath).rename(request.outputPath);
+        await partFile.rename(request.outputPath);
 
         yield RenderProgress(
           fraction: 1.0,
@@ -164,14 +199,43 @@ class FfmpegVideoRenderer implements VideoRenderer {
       }
 
       final logs = await finished.getAllLogsAsString();
-      lastFailure = logs ?? 'FFmpeg exited with code ${rc?.getValue()}';
+      lastFailure = _summarizeFailureLog(logs, rc?.getValue(), codec);
+      AppLogger.warn('FFmpeg', 'Render attempt failed: $lastFailure');
+      if (logs != null && logs.trim().isNotEmpty) {
+        final tail = logs.trim().split('\n').reversed.take(15).toList().reversed.join('\n');
+        AppLogger.warn('FFmpegLogs', tail);
+      }
     }
 
     _activeSessionId = null;
+    AppLogger.error('FFmpeg', 'All render attempts failed: $lastFailure');
     throw RenderFailure(
-      userMessage: 'On-device rendering failed. Please try a different trim range.',
-      technicalDetail: lastFailure?.toString(),
+      userMessage:
+          'On-device rendering failed (${lastFailure ?? 'unknown error'}).',
+      technicalDetail: lastFailure,
     );
+  }
+
+  String _summarizeFailureLog(String? logs, int? returnCode, String codec) {
+    if (logs == null || logs.trim().isEmpty) {
+      return '$codec exit=$returnCode';
+    }
+    final lines = logs
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final errorLines = lines.where((l) {
+      final lower = l.toLowerCase();
+      return lower.contains('error') ||
+          lower.contains('invalid') ||
+          lower.contains('cannot') ||
+          lower.contains('no such') ||
+          lower.contains('failed');
+    }).toList();
+    final tail = (errorLines.isNotEmpty ? errorLines : lines);
+    final snippet = tail.reversed.take(2).toList().reversed.join(' | ');
+    return '$codec exit=$returnCode: $snippet';
   }
 
   @override

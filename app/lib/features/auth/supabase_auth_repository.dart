@@ -1,6 +1,7 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../core/logging/app_logger.dart';
 import 'auth_repository.dart';
 
 class SupabaseAuthRepository implements AuthRepository {
@@ -46,6 +47,7 @@ class SupabaseAuthRepository implements AuthRepository {
       }
       return user;
     } on sb.AuthException catch (e) {
+      AppLogger.warn('Auth', 'Email sign-in failed', e.message);
       if (e.message.toLowerCase().contains('email not confirmed')) {
         throw EmailVerificationRequired(
           email: trimmedEmail,
@@ -138,6 +140,11 @@ class SupabaseAuthRepository implements AuthRepository {
       }
       return user;
     } on GoogleSignInException catch (e) {
+      AppLogger.warn(
+        'Auth',
+        'Google Sign-In exception code=${e.code.name}',
+        e.description,
+      );
       if (e.code == GoogleSignInExceptionCode.canceled) {
         final detail = e.description?.trim();
         throw AuthFailure(

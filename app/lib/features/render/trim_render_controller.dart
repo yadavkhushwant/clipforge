@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/video_renderer.dart';
+import '../../core/logging/app_logger.dart';
 import '../../core/network/api_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/highlights_controller.dart';
@@ -256,6 +257,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
             remainingQuota: commit.remaining,
           );
         } on ApiClientException catch (e) {
+          AppLogger.warn('Render', 'Quota commit failed after render', e);
           state = state.copyWith(
             progress: 1.0,
             stageLabel: _stageLabel(RenderStage.completed),
@@ -265,8 +267,19 @@ class TrimRenderController extends Notifier<TrimRenderState> {
           );
         }
       },
-      onError: (Object error) {
+      onError: (Object error, StackTrace stackTrace) async {
+        await _releaseReservationSafely(reservationId);
         if (error is RenderFailure) {
+          if (error.isCancelled) {
+            AppLogger.warn('Render', 'Render cancelled by user');
+          } else {
+            AppLogger.error(
+              'Render',
+              'Render failed: ${error.userMessage}',
+              error.technicalDetail,
+              stackTrace,
+            );
+          }
           state = state.copyWith(
             status: error.isCancelled
                 ? TrimRenderStatus.cancelled
@@ -274,6 +287,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
             errorMessage: error.userMessage,
           );
         } else {
+          AppLogger.error('Render', 'Unexpected render error', error, stackTrace);
           state = state.copyWith(
             status: TrimRenderStatus.failed,
             errorMessage: 'Render failed unexpectedly.',
@@ -281,6 +295,21 @@ class TrimRenderController extends Notifier<TrimRenderState> {
         }
       },
     );
+  }
+
+  Future<void> _releaseReservationSafely(String reservationId) async {
+    try {
+      final released = await ref
+          .read(apiClientProvider)
+          .releaseQuota(reservationId);
+      state = state.copyWith(remainingQuota: released.remaining);
+    } catch (e) {
+      AppLogger.warn(
+        'Render',
+        'Could not release failed render quota reservation=$reservationId',
+        e,
+      );
+    }
   }
 
   Future<void> cancelRender() async {

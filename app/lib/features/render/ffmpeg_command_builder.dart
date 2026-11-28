@@ -38,9 +38,9 @@ class FfmpegCommandBuilder {
 
     final filterComplex =
         '[0:v]split=2[bg][fg];'
-        '[bg]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,boxblur=20:2[bgblur];'
+        '[bg]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,boxblur=luma_radius=18:luma_power=2:chroma_radius=9:chroma_power=1[bgblur];'
         '[fg]scale=$w:-2:force_original_aspect_ratio=decrease[fgscaled];'
-        "[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,ass='$escapedAss'[vout]";
+        "[bgblur][fgscaled]overlay=(W-w)/2:(H-h)/2,ass='$escapedAss',format=yuv420p[vout]";
 
     final codecArgs = videoCodec == 'mpeg4'
         ? <String>['-c:v', 'mpeg4', '-q:v', '4']

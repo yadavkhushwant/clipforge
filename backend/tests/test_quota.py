@@ -156,3 +156,47 @@ async def test_commit_other_users_reservation_returns_404(
         json={"reservation_id": reserve.json()["reservation_id"]},
     )
     assert res.status_code == 404
+
+
+async def test_release_quota_restores_remaining_and_is_idempotent(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    user_id = uuid.uuid4()
+    headers = auth_headers(user_id, test_settings)
+
+    reserve = await client.post(
+        "/v1/quota/reserve",
+        headers=headers,
+        json={"idempotency_key": "failed-render-1", "clip_count": 1},
+    )
+    assert reserve.status_code == 200
+    assert reserve.json()["remaining"] == 2
+    res_id = reserve.json()["reservation_id"]
+
+    # Release restores remaining quota back to 3
+    rel1 = await client.post(
+        "/v1/quota/release",
+        headers=headers,
+        json={"reservation_id": res_id},
+    )
+    assert rel1.status_code == 200
+    assert rel1.json()["status"] == "released"
+    assert rel1.json()["reserved_count"] == 0
+    assert rel1.json()["remaining"] == 3
+
+    # Idempotent replay
+    rel2 = await client.post(
+        "/v1/quota/release",
+        headers=headers,
+        json={"reservation_id": res_id},
+    )
+    assert rel2.status_code == 200
+    assert rel2.json()["remaining"] == 3
+
+    # Cannot commit a released reservation
+    commit_after = await client.post(
+        "/v1/quota/commit",
+        headers=headers,
+        json={"reservation_id": res_id},
+    )
+    assert commit_after.status_code == 409

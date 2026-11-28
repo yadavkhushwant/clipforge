@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
 import '../../core/interfaces/youtube_source.dart';
+import '../../core/logging/app_logger.dart';
 import 'caption_parser.dart';
 import 'resumable_downloader.dart';
 
@@ -180,6 +181,10 @@ class YoutubeExplodeSource implements YouTubeSource {
         .where((s) => s.videoResolution.height <= maxHeight)
         .toList();
     final selected = withinLimit.isNotEmpty ? withinLimit.last : pool.first;
+    AppLogger.info(
+      'Ingest',
+      'Selected muxed stream ${selected.videoResolution.height}p container=${selected.container.name} bytes=${selected.size.totalBytes}',
+    );
 
     yield* _downloader.download(
       url: selected.url,
@@ -243,6 +248,7 @@ class YoutubeExplodeSource implements YouTubeSource {
     if (error is IngestFailure) {
       return error;
     }
+    AppLogger.error('Ingest', 'YouTube extraction error', error);
     if (error is yt.VideoUnavailableException) {
       return IngestFailure(
         kind: IngestFailureKind.videoUnavailable,

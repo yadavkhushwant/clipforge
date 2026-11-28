@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../logging/app_logger.dart';
 import '../models/entitlement_dto.dart';
 import '../models/quota_dto.dart';
 import '../models/remote_config_dto.dart';
@@ -87,6 +88,7 @@ class ClipForgeApiClient {
       if (_isOfflineOrTimeout(e)) {
         final cached = await _cache.loadConfig();
         if (cached != null) {
+          AppLogger.warn('ApiClient', 'Offline /v1/config; serving cached config.');
           return CachedResult(data: cached, fromCache: true, isStale: false);
         }
       }
@@ -109,6 +111,10 @@ class ClipForgeApiClient {
         final cached = await _cache.loadEntitlement(userId);
         if (cached != null) {
           final valid = cached.isTokenValidAt(_clock().toUtc());
+          AppLogger.warn(
+            'ApiClient',
+            'Offline /v1/entitlement; serving cached entitlement (stale=${!valid}).',
+          );
           return CachedResult(
             data: cached,
             fromCache: true,
@@ -136,9 +142,15 @@ class ClipForgeApiClient {
       if (payload == null) {
         throw const ApiClientException('Empty response from /v1/quota/reserve');
       }
-      return QuotaReserveDto.fromJson(payload);
+      final dto = QuotaReserveDto.fromJson(payload);
+      AppLogger.info(
+        'ApiClient',
+        'Reserved quota reservation=${dto.reservationId} remaining=${dto.remaining}',
+      );
+      return dto;
     } on DioException catch (e) {
       if (e.response?.statusCode == 429) {
+        AppLogger.warn('ApiClient', 'Daily render quota exceeded (429).');
         throw const QuotaExceededException(
           'Daily render limit reached. Upgrade to Pro for higher daily limits and 1080p.',
         );
@@ -157,9 +169,35 @@ class ClipForgeApiClient {
       if (payload == null) {
         throw const ApiClientException('Empty response from /v1/quota/commit');
       }
-      return QuotaCommitDto.fromJson(payload);
+      final dto = QuotaCommitDto.fromJson(payload);
+      AppLogger.info(
+        'ApiClient',
+        'Committed quota reservation=$reservationId remaining=${dto.remaining}',
+      );
+      return dto;
     } on DioException catch (e) {
       throw _mapDioError(e, '/v1/quota/commit');
+    }
+  }
+
+  Future<QuotaReleaseDto> releaseQuota(String reservationId) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/v1/quota/release',
+        data: {'reservation_id': reservationId},
+      );
+      final payload = response.data;
+      if (payload == null) {
+        throw const ApiClientException('Empty response from /v1/quota/release');
+      }
+      final dto = QuotaReleaseDto.fromJson(payload);
+      AppLogger.info(
+        'ApiClient',
+        'Released quota reservation=$reservationId remaining=${dto.remaining}',
+      );
+      return dto;
+    } on DioException catch (e) {
+      throw _mapDioError(e, '/v1/quota/release');
     }
   }
 
@@ -175,6 +213,11 @@ class ClipForgeApiClient {
     final detail = e.response?.data is Map<String, dynamic>
         ? (e.response!.data as Map<String, dynamic>)['detail']?.toString()
         : null;
+    AppLogger.error(
+      'ApiClient',
+      'HTTP error on $path status=$code type=${e.type.name}',
+      detail ?? e.message,
+    );
     if (detail != null && detail.isNotEmpty) {
       return ApiClientException(detail, statusCode: code);
     }

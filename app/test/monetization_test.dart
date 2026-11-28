@@ -96,6 +96,7 @@ class _CountingQuotaApiClient extends ClipForgeApiClient {
   bool throwQuotaExceeded;
   int reserveCalls = 0;
   int commitCalls = 0;
+  int releaseCalls = 0;
   int entitlementRefreshes = 0;
 
   @override
@@ -128,6 +129,19 @@ class _CountingQuotaApiClient extends ClipForgeApiClient {
       usedCount: 2,
       remaining: 1,
       committedAt: DateTime.utc(2026, 11, 25),
+    );
+  }
+
+  @override
+  Future<QuotaReleaseDto> releaseQuota(String reservationId) async {
+    releaseCalls += 1;
+    return QuotaReleaseDto(
+      reservationId: reservationId,
+      status: 'released',
+      dailyLimit: 3,
+      usedCount: 1,
+      reservedCount: 0,
+      remaining: 2,
     );
   }
 
@@ -301,7 +315,7 @@ void main() {
     expect(renderer.renderCalls, 0);
     expect(api.commitCalls, 0);
 
-    // 2. Allowed reserve + cancelled render -> reserve called, commit NOT called
+    // 2. Allowed reserve + cancelled render -> reserve called, commit NOT called, release IS called
     api.throwQuotaExceeded = false;
     renderer.shouldFail = true;
     await controller.startRender();
@@ -310,6 +324,8 @@ void main() {
     expect(api.reserveCalls, 2);
     expect(renderer.renderCalls, 1);
     expect(api.commitCalls, 0);
+    expect(api.releaseCalls, 1);
+    expect(state.remainingQuota, 2);
     expect(state.status, TrimRenderStatus.cancelled);
 
     // 3. Allowed reserve + complete render -> commit IS called

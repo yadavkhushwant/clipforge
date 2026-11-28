@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart' as rc;
 
+import '../../core/logging/app_logger.dart';
+
 class SubscriptionPackage {
   const SubscriptionPackage({
     required this.id,
@@ -120,6 +122,7 @@ class RevenueCatSubscriptionRepository implements SubscriptionRepository {
       );
     } on PlatformException catch (e) {
       final errorCode = rc.PurchasesErrorHelper.getErrorCode(e);
+      AppLogger.warn('Paywall', 'RevenueCat purchase error code=$errorCode', e.message);
       if (errorCode == rc.PurchasesErrorCode.purchaseCancelledError) {
         throw const SubscriptionFailure(
           'Purchase was cancelled.',

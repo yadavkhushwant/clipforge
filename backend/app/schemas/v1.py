@@ -64,6 +64,19 @@ class QuotaCommitResponse(BaseModel):
     committed_at: datetime
 
 
+class QuotaReleaseRequest(BaseModel):
+    reservation_id: uuid.UUID
+
+
+class QuotaReleaseResponse(BaseModel):
+    reservation_id: uuid.UUID
+    status: Literal["released", "expired"]
+    daily_limit: int
+    used_count: int
+    reserved_count: int
+    remaining: int
+
+
 class RevenueCatEvent(BaseModel):
     id: str
     type: str

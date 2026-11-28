@@ -6,10 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.logging_config import get_logger
 from app.core.time_utils import ensure_utc, utc_now
 from app.db.models import QuotaReservation, UsageDaily
-from app.schemas.v1 import QuotaCommitResponse, QuotaReserveResponse
+from app.schemas.v1 import QuotaCommitResponse, QuotaReleaseResponse, QuotaReserveResponse
 from app.services.entitlement_service import resolve_user_limits
+
+logger = get_logger("clipforge.quota")
 
 
 async def _get_or_create_usage_daily(
@@ -56,6 +59,7 @@ async def _expire_stale_reservations(
         item.status = "expired"
         reclaimed += item.clip_count
     usage.reserved_count = max(0, usage.reserved_count - reclaimed)
+    logger.info("Reclaimed %s expired quota unit(s) for user=%s", reclaimed, user_id)
 
 
 async def reserve_quota(
@@ -82,6 +86,7 @@ async def reserve_quota(
             existing.status = "expired"
             usage.reserved_count = max(0, usage.reserved_count - existing.clip_count)
             await session.commit()
+            logger.warning("Idempotent reserve hit expired reservation=%s", existing.id)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Quota reservation has expired.",
@@ -109,6 +114,14 @@ async def reserve_quota(
     projected = usage.committed_count + usage.reserved_count + clip_count
     if projected > limits.daily_render_limit:
         await session.commit()
+        logger.warning(
+            "Quota exceeded for user=%s tier=%s used=%s reserved=%s limit=%s",
+            user_id,
+            limits.tier,
+            usage.committed_count,
+            usage.reserved_count,
+            limits.daily_render_limit,
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Daily render quota exceeded.",
@@ -129,6 +142,12 @@ async def reserve_quota(
     await session.commit()
 
     remaining = max(0, limits.daily_render_limit - usage.committed_count - usage.reserved_count)
+    logger.info(
+        "Reserved quota reservation=%s user=%s remaining=%s",
+        reservation.id,
+        user_id,
+        remaining,
+    )
     return QuotaReserveResponse(
         reservation_id=reservation.id,
         status="reserved",
@@ -186,6 +205,7 @@ async def commit_quota(
         reservation.status = "expired"
         usage.reserved_count = max(0, usage.reserved_count - reservation.clip_count)
         await session.commit()
+        logger.warning("Cannot commit expired reservation=%s", reservation.id)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Quota reservation has expired.",
@@ -198,6 +218,13 @@ async def commit_quota(
     await session.commit()
 
     remaining = max(0, limits.daily_render_limit - usage.committed_count - usage.reserved_count)
+    logger.info(
+        "Committed quota reservation=%s user=%s used=%s remaining=%s",
+        reservation.id,
+        user_id,
+        usage.committed_count,
+        remaining,
+    )
     return QuotaCommitResponse(
         reservation_id=reservation.id,
         status="committed",
@@ -205,4 +232,57 @@ async def commit_quota(
         used_count=usage.committed_count,
         remaining=remaining,
         committed_at=now,
+    )
+
+
+async def release_quota(
+    *,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    email: str | None,
+    reservation_id: uuid.UUID,
+    settings: Settings,
+) -> QuotaReleaseResponse:
+    """Release an un-committed reservation (e.g. render cancelled or failed)."""
+    _, _, _, limits = await resolve_user_limits(session, user_id, settings, email=email)
+
+    stmt = select(QuotaReservation).where(
+        QuotaReservation.id == reservation_id,
+        QuotaReservation.user_id == user_id,
+    )
+    reservation = (await session.execute(stmt)).scalar_one_or_none()
+    if reservation is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quota reservation not found.",
+        )
+
+    usage = await _get_or_create_usage_daily(session, user_id, reservation.usage_date)
+
+    if reservation.status == "committed":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot release an already committed reservation.",
+        )
+
+    if reservation.status == "reserved":
+        reservation.status = "released"
+        usage.reserved_count = max(0, usage.reserved_count - reservation.clip_count)
+        await session.commit()
+        logger.info(
+            "Released quota reservation=%s user=%s reserved=%s",
+            reservation.id,
+            user_id,
+            usage.reserved_count,
+        )
+
+    remaining = max(0, limits.daily_render_limit - usage.committed_count - usage.reserved_count)
+    status_out = "expired" if reservation.status == "expired" else "released"
+    return QuotaReleaseResponse(
+        reservation_id=reservation.id,
+        status=status_out,  # type: ignore[arg-type]
+        daily_limit=limits.daily_render_limit,
+        used_count=usage.committed_count,
+        reserved_count=usage.reserved_count,
+        remaining=remaining,
     )

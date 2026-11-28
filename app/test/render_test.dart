@@ -214,163 +214,176 @@ class _StubHighlightsController extends HighlightsController {
 }
 
 void main() {
-  test('AssSubtitleBuilder requires non-empty credit and generates karaoke + tags', () {
-    const builder = AssSubtitleBuilder();
+  test(
+    'AssSubtitleBuilder requires non-empty credit and generates karaoke + tags',
+    () {
+      const builder = AssSubtitleBuilder();
 
-    expect(
-      () => builder.build(
-        clipStart: Duration.zero,
-        clipEnd: const Duration(seconds: 10),
-        captions: const [],
-        channelName: '   ',
-      ),
-      throwsArgumentError,
-    );
-
-    final ass = builder.build(
-      clipStart: const Duration(seconds: 10),
-      clipEnd: const Duration(seconds: 25),
-      channelName: 'Creator{One}',
-      captions: const [
-        CaptionCue(
-          start: Duration(seconds: 11),
-          end: Duration(seconds: 14),
-          text: 'Hello world',
-          words: [
-            CaptionWord(
-              text: 'Hello',
-              start: Duration(seconds: 11),
-              end: Duration(seconds: 12),
-            ),
-            CaptionWord(
-              text: 'world',
-              start: Duration(seconds: 12),
-              end: Duration(seconds: 14),
-            ),
-          ],
+      expect(
+        () => builder.build(
+          clipStart: Duration.zero,
+          clipEnd: const Duration(seconds: 10),
+          captions: const [],
+          channelName: '   ',
         ),
-      ],
-    );
+        throwsArgumentError,
+      );
 
-    expect(ass, contains('PlayResX: 1080'));
-    expect(ass, contains('PlayResY: 1920'));
-    expect(ass, contains(r'Credit: Creator\{One\}'));
-    expect(ass, contains(r'Source: Creator\{One\}'));
-    expect(ass, contains('0:00:00.00,0:00:15.00,CreditTag'));
-    // Cue shifted by -10s -> starts at 0:00:01.00, ends at 0:00:04.00 with \kf tags
-    expect(ass, contains('0:00:01.00,0:00:04.00,Captions'));
-    expect(ass, contains(r'{\kf100}Hello {\kf200}world'));
-  });
-
-  test('FfmpegCommandBuilder builds 720p/1080p blur-reframe and hardware encoder args', () {
-    const builder = FfmpegCommandBuilder();
-
-    final androidCodec = builder.selectHardwareEncoder(
-      isIos: false,
-      isAndroid: true,
-    );
-    final iosCodec = builder.selectHardwareEncoder(
-      isIos: true,
-      isAndroid: false,
-    );
-    expect(androidCodec, 'h264_mediacodec');
-    expect(iosCodec, 'h264_videotoolbox');
-
-    final args1080 = builder.buildArguments(
-      sourceVideoPath: '/tmp/in.mp4',
-      outputPath: '/tmp/out.mp4',
-      assSubtitlePath: '/tmp/sub.ass',
-      start: const Duration(seconds: 10),
-      duration: const Duration(seconds: 20),
-      targetHeight: 1080,
-      videoCodec: androidCodec,
-    );
-
-    final joined = args1080.join(' ');
-    expect(joined, contains('scale=1080:1920'));
-    expect(joined, contains('boxblur=20:2'));
-    expect(joined, contains("ass='/tmp/sub.ass'"));
-    expect(joined, contains('-c:v h264_mediacodec'));
-    expect(joined, isNot(contains('libx264')));
-  });
-
-  testWidgets('TrimRenderScreen adjusts trim, renders at Pro 1080p, exports and shares', (
-    tester,
-  ) async {
-    final fakeRenderer = FakeVideoRenderer();
-    final fakeExporter = FakeMediaExporter();
-    final fakeApi = _StubApiClient();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(fakeApi),
-          videoRendererProvider.overrideWithValue(fakeRenderer),
-          mediaExporterProvider.overrideWithValue(fakeExporter),
-          ingestDirectoryResolverProvider.overrideWithValue(
-            () async => '/tmp/clipforge_media',
-          ),
-          userPreferencesProvider.overrideWith(_StubUserPrefsNotifier.new),
-          ingestControllerProvider.overrideWith(_StubIngestController.new),
-          highlightsControllerProvider.overrideWith(_StubHighlightsController.new),
-          entitlementProvider.overrideWithBuild(
-            (_, _) async => CachedResult(
-              data: EntitlementDto(
-                userId: 'user-pro',
-                tier: 'pro',
-                status: 'active',
-                limits: const TierLimitsDto(
-                  tier: 'pro',
-                  dailyRenderLimit: 50,
-                  maxResolution: 1080,
-                  slmUnlocked: true,
-                ),
-                entitlementToken: 'tok',
-                tokenExpiresAt: DateTime.utc(2026, 11, 26),
+      final ass = builder.build(
+        clipStart: const Duration(seconds: 10),
+        clipEnd: const Duration(seconds: 25),
+        channelName: 'Creator{One}',
+        captions: const [
+          CaptionCue(
+            start: Duration(seconds: 11),
+            end: Duration(seconds: 14),
+            text: 'Hello world',
+            words: [
+              CaptionWord(
+                text: 'Hello',
+                start: Duration(seconds: 11),
+                end: Duration(seconds: 12),
               ),
-              fromCache: false,
-              isStale: false,
-            ),
+              CaptionWord(
+                text: 'world',
+                start: Duration(seconds: 12),
+                end: Duration(seconds: 14),
+              ),
+            ],
           ),
         ],
-        child: const MaterialApp(home: TrimRenderScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
 
-    expect(find.text('1080p • 9:16 Blur Reframe'), findsOneWidget);
-    expect(find.text('Credit: OpenSourceChannel (Locked)'), findsOneWidget);
-    expect(find.text('Manual Trim: 0:10.0 → 0:30.0 (20s)'), findsOneWidget);
+      expect(ass, contains('PlayResX: 1080'));
+      expect(ass, contains('PlayResY: 1920'));
+      expect(ass, contains(r'Credit: Creator\{One\}'));
+      expect(ass, contains(r'Source: Creator\{One\}'));
+      expect(ass, contains('0:00:00.00,0:00:15.00,CreditTag'));
+      // Cue shifted by -10s -> starts at 0:00:01.00, ends at 0:00:04.00 with \kf tags
+      expect(ass, contains('0:00:01.00,0:00:04.00,Captions'));
+      expect(ass, contains(r'{\kf100}Hello {\kf200}world'));
+    },
+  );
 
-    await tester.tap(find.text('Start +0.5s'));
-    await tester.pump();
-    expect(find.text('Manual Trim: 0:10.5 → 0:30.0 (19s)'), findsOneWidget);
+  test(
+    'FfmpegCommandBuilder builds 720p/1080p blur-reframe and hardware encoder args',
+    () {
+      const builder = FfmpegCommandBuilder();
 
-    final renderBtn = find.text('Render 1080p Reel');
-    await tester.ensureVisible(renderBtn);
-    await tester.tap(renderBtn);
-    await tester.pump(const Duration(milliseconds: 30));
-    await tester.pumpAndSettle();
+      final androidCodec = builder.selectHardwareEncoder(
+        isIos: false,
+        isAndroid: true,
+      );
+      final iosCodec = builder.selectHardwareEncoder(
+        isIos: true,
+        isAndroid: false,
+      );
+      expect(androidCodec, 'h264_mediacodec');
+      expect(iosCodec, 'h264_videotoolbox');
 
-    expect(fakeApi.reserveCalls, 1);
-    expect(fakeApi.commitCalls, 1);
-    expect(fakeRenderer.lastRequest?.targetHeight, 1080);
-    expect(fakeRenderer.lastRequest?.channelName, 'OpenSourceChannel');
-    expect(fakeRenderer.lastRequest?.start, const Duration(milliseconds: 10500));
+      final args1080 = builder.buildArguments(
+        sourceVideoPath: '/tmp/in.mp4',
+        outputPath: '/tmp/out.mp4',
+        assSubtitlePath: '/tmp/sub.ass',
+        start: const Duration(seconds: 10),
+        duration: const Duration(seconds: 20),
+        targetHeight: 1080,
+        videoCodec: androidCodec,
+      );
 
-    final saveBtn = find.widgetWithText(OutlinedButton, 'Save to Gallery');
-    await tester.scrollUntilVisible(saveBtn, 150);
-    await tester.pumpAndSettle();
-    await tester.tap(saveBtn);
-    await tester.pumpAndSettle();
-    expect(fakeExporter.savedPath, isNotNull);
+      final joined = args1080.join(' ');
+      expect(joined, contains('scale=1080:1920'));
+      expect(joined, contains('boxblur='));
+      expect(joined, contains('format=yuv420p'));
+      expect(joined, contains("ass='/tmp/sub.ass'"));
+      expect(joined, contains('-c:v h264_mediacodec'));
+      expect(joined, isNot(contains('libx264')));
+    },
+  );
 
-    final shareBtn = find.text('Share');
-    await tester.scrollUntilVisible(shareBtn, 150);
-    await tester.pumpAndSettle();
-    await tester.tap(shareBtn);
-    await tester.pumpAndSettle();
-    expect(fakeExporter.sharedPath, fakeExporter.savedPath);
-    expect(fakeExporter.sharedText, contains('OpenSourceChannel'));
-  });
+  testWidgets(
+    'TrimRenderScreen adjusts trim, renders at Pro 1080p, exports and shares',
+    (tester) async {
+      final fakeRenderer = FakeVideoRenderer();
+      final fakeExporter = FakeMediaExporter();
+      final fakeApi = _StubApiClient();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(fakeApi),
+            videoRendererProvider.overrideWithValue(fakeRenderer),
+            mediaExporterProvider.overrideWithValue(fakeExporter),
+            ingestDirectoryResolverProvider.overrideWithValue(
+              () async => '/tmp/clipforge_media',
+            ),
+            userPreferencesProvider.overrideWith(_StubUserPrefsNotifier.new),
+            ingestControllerProvider.overrideWith(_StubIngestController.new),
+            highlightsControllerProvider.overrideWith(
+              _StubHighlightsController.new,
+            ),
+            entitlementProvider.overrideWithBuild(
+              (_, _) async => CachedResult(
+                data: EntitlementDto(
+                  userId: 'user-pro',
+                  tier: 'pro',
+                  status: 'active',
+                  limits: const TierLimitsDto(
+                    tier: 'pro',
+                    dailyRenderLimit: 50,
+                    maxResolution: 1080,
+                    slmUnlocked: true,
+                  ),
+                  entitlementToken: 'tok',
+                  tokenExpiresAt: DateTime.utc(2026, 11, 26),
+                ),
+                fromCache: false,
+                isStale: false,
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: TrimRenderScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1080p • 9:16 Blur Reframe'), findsOneWidget);
+      expect(find.text('Credit: OpenSourceChannel (Locked)'), findsOneWidget);
+      expect(find.text('Manual Trim: 0:10.0 → 0:30.0 (20s)'), findsOneWidget);
+
+      await tester.tap(find.text('Start +0.5s'));
+      await tester.pump();
+      expect(find.text('Manual Trim: 0:10.5 → 0:30.0 (19s)'), findsOneWidget);
+
+      final renderBtn = find.text('Render 1080p Reel');
+      await tester.ensureVisible(renderBtn);
+      await tester.tap(renderBtn);
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.pumpAndSettle();
+
+      expect(fakeApi.reserveCalls, 1);
+      expect(fakeApi.commitCalls, 1);
+      expect(fakeRenderer.lastRequest?.targetHeight, 1080);
+      expect(fakeRenderer.lastRequest?.channelName, 'OpenSourceChannel');
+      expect(
+        fakeRenderer.lastRequest?.start,
+        const Duration(milliseconds: 10500),
+      );
+
+      final saveBtn = find.widgetWithText(OutlinedButton, 'Save to Gallery');
+      await tester.scrollUntilVisible(saveBtn, 150);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+      expect(fakeExporter.savedPath, isNotNull);
+
+      final shareBtn = find.text('Share');
+      await tester.scrollUntilVisible(shareBtn, 150);
+      await tester.pumpAndSettle();
+      await tester.tap(shareBtn);
+      await tester.pumpAndSettle();
+      expect(fakeExporter.sharedPath, fakeExporter.savedPath);
+      expect(fakeExporter.sharedText, contains('OpenSourceChannel'));
+    },
+  );
 }

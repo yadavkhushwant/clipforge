@@ -4,9 +4,12 @@ from datetime import UTC, datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, TierLimits
+from app.core.logging_config import get_logger
 from app.core.time_utils import ensure_utc, utc_now
 from app.db.models import Entitlement, Profile
 from app.schemas.v1 import RevenueCatEvent
+
+logger = get_logger("clipforge.entitlement")
 
 
 async def ensure_profile(
@@ -119,4 +122,11 @@ async def apply_revenuecat_event(
         entitlement.product_id = event.product_id
     entitlement.updated_at = now
     await session.commit()
+    logger.info(
+        "Applied RevenueCat event=%s user=%s tier=%s status=%s",
+        event_type,
+        user_id,
+        entitlement.tier,
+        entitlement.status,
+    )
     return user_id, entitlement.tier

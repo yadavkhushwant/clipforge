@@ -9,10 +9,12 @@ from app.db.session import get_db_session
 from app.schemas.v1 import (
     QuotaCommitRequest,
     QuotaCommitResponse,
+    QuotaReleaseRequest,
+    QuotaReleaseResponse,
     QuotaReserveRequest,
     QuotaReserveResponse,
 )
-from app.services.quota_service import commit_quota, reserve_quota
+from app.services.quota_service import commit_quota, release_quota, reserve_quota
 
 router = APIRouter(prefix="/quota", tags=["quota"])
 
@@ -44,6 +46,23 @@ async def commit_render_quota(
 ) -> QuotaCommitResponse:
     """Commit a previously reserved render quota ticket after successful render."""
     return await commit_quota(
+        session=session,
+        user_id=current_user.user_id,
+        email=current_user.email,
+        reservation_id=body.reservation_id,
+        settings=settings,
+    )
+
+
+@router.post("/release", response_model=QuotaReleaseResponse)
+async def release_render_quota(
+    body: QuotaReleaseRequest,
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> QuotaReleaseResponse:
+    """Release an active reservation when an on-device render fails or is cancelled."""
+    return await release_quota(
         session=session,
         user_id=current_user.user_id,
         email=current_user.email,

@@ -11,8 +11,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError, PyJWKClient
 
 from app.core.config import Settings, TierLimits, get_settings
+from app.core.logging_config import get_logger
 from app.core.time_utils import utc_now
 
+logger = get_logger("clipforge.security")
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -59,6 +61,7 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
 
         user_id = uuid.UUID(str(payload["sub"]))
     except (InvalidTokenError, ValueError, KeyError, Exception) as exc:
+        logger.warning("Supabase JWT verification failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
@@ -133,6 +136,7 @@ async def verify_revenuecat_webhook(
 
     presented = authorization.removeprefix("Bearer ").strip()
     if not hmac.compare_digest(presented, expected):
+        logger.warning("Rejected RevenueCat webhook with invalid authorization header.")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid webhook authorization.",

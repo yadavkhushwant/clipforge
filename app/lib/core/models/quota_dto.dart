@@ -35,3 +35,18 @@ abstract class QuotaCommitDto with _$QuotaCommitDto {
   factory QuotaCommitDto.fromJson(Map<String, dynamic> json) =>
       _$QuotaCommitDtoFromJson(json);
 }
+
+@freezed
+abstract class QuotaReleaseDto with _$QuotaReleaseDto {
+  const factory QuotaReleaseDto({
+    @JsonKey(name: 'reservation_id') required String reservationId,
+    required String status,
+    @JsonKey(name: 'daily_limit') required int dailyLimit,
+    @JsonKey(name: 'used_count') required int usedCount,
+    @JsonKey(name: 'reserved_count') required int reservedCount,
+    required int remaining,
+  }) = _QuotaReleaseDto;
+
+  factory QuotaReleaseDto.fromJson(Map<String, dynamic> json) =>
+      _$QuotaReleaseDtoFromJson(json);
+}

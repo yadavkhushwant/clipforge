@@ -1,5 +1,6 @@
 import '../../../core/interfaces/highlight_detector.dart';
 import '../../../core/interfaces/slm_runtime.dart';
+import '../../../core/logging/app_logger.dart';
 import '../../../core/models/remote_config_dto.dart';
 import '../mode_a/algorithmic_highlight_detector.dart';
 import '../mode_a/non_max_suppression.dart';
@@ -75,6 +76,7 @@ class SlmDetector implements HighlightDetector {
     _lastFallbackReason = null;
 
     Future<HighlightDetectionOutcome> fallback(String reason) async {
+      AppLogger.warn('SlmDetector', 'Falling back to Mode A: $reason');
       _lastFallbackReason = reason;
       final modeACandidates = await _fallbackDetector.detect(input);
       return HighlightDetectionOutcome(
