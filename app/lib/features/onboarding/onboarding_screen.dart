@@ -54,7 +54,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       icon: Icons.smartphone_outlined,
                       title: 'Private On-Device Editing',
                       body:
-                          'ClipForge downloads and creates your reels right on your phone. Your videos stay on your device.',
+                          'ClipForge AI downloads and creates your reels right on your phone. Your videos stay on your device.',
                     ),
                     const SizedBox(height: 12),
                     const _PolicyCard(

@@ -124,7 +124,7 @@ void main() {
     await tester.pumpWidget(buildTestApp(authRepo: authRepo, cache: cache));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('New to ClipForge? Create an account'));
+    await tester.tap(find.text('New to ClipForge AI? Create an account'));
     await tester.pump();
 
     await tester.enterText(

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/studio_ui.dart';
 import 'storage_management_sheet.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -71,35 +72,36 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Choose how ClipForge looks across screens.',
+                    'Choose how ClipForge AI looks across screens.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SegmentedButton<ThemeMode>(
-                    segments: const [
-                      ButtonSegment(
+                  StudioSegmentedTabs<ThemeMode>(
+                    items: const [
+                      StudioSegmentItem<ThemeMode>(
                         value: ThemeMode.system,
-                        label: Text('System'),
-                        icon: Icon(Icons.brightness_auto_outlined),
+                        label: 'System',
+                        icon: Icons.brightness_auto_outlined,
                       ),
-                      ButtonSegment(
+                      StudioSegmentItem<ThemeMode>(
                         value: ThemeMode.light,
-                        label: Text('Light'),
-                        icon: Icon(Icons.light_mode_outlined),
+                        label: 'Light',
+                        icon: Icons.light_mode_outlined,
                       ),
-                      ButtonSegment(
+                      StudioSegmentItem<ThemeMode>(
                         value: ThemeMode.dark,
-                        label: Text('Dark'),
-                        icon: Icon(Icons.dark_mode_outlined),
+                        label: 'Dark',
+                        icon: Icons.dark_mode_outlined,
+                        useAiAccent: true,
                       ),
                     ],
-                    selected: {currentThemeMode},
-                    onSelectionChanged: (sel) {
+                    selected: currentThemeMode,
+                    onChanged: (next) {
                       ref
                           .read(userPreferencesProvider.notifier)
-                          .setThemeMode(sel.first.name);
+                          .setThemeMode(next.name);
                     },
                   ),
                 ],

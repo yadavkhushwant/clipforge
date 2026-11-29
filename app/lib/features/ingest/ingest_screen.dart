@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/quota_status_badge.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../render/clip_video_player.dart';
+import 'caption_parser.dart';
 import 'ingest_controller.dart';
 
 class IngestScreen extends ConsumerStatefulWidget {
@@ -15,13 +19,91 @@ class IngestScreen extends ConsumerStatefulWidget {
   ConsumerState<IngestScreen> createState() => _IngestScreenState();
 }
 
-class _IngestScreenState extends ConsumerState<IngestScreen> {
+class _IngestScreenState extends ConsumerState<IngestScreen>
+    with WidgetsBindingObserver {
   final _queryController = TextEditingController();
+  String? _clipboardUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _queryController.addListener(_onQueryChanged);
+    Future.microtask(_refreshClipboardSuggestion);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _queryController.removeListener(_onQueryChanged);
     _queryController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshClipboardSuggestion();
+    }
+  }
+
+  void _onQueryChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  static String? _detectVideoLink(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    if (extractYouTubeVideoId(trimmed) != null) {
+      return trimmed;
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return trimmed;
+    }
+    return null;
+  }
+
+  Future<void> _refreshClipboardSuggestion() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final candidate = _detectVideoLink(data?.text);
+      if (!mounted) {
+        return;
+      }
+      final current = _queryController.text.trim();
+      setState(() {
+        _clipboardUrl = (candidate != null && candidate != current)
+            ? candidate
+            : null;
+      });
+    } catch (_) {
+      // Clipboard access can be unavailable on unsupported platforms/tests.
+    }
+  }
+
+  Future<void> _pasteFromClipboard({bool submit = false}) async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final pasted = data?.text?.trim() ?? '';
+      if (!mounted || pasted.isEmpty) {
+        return;
+      }
+      _queryController.text = pasted;
+      _queryController.selection = TextSelection.collapsed(
+        offset: pasted.length,
+      );
+      setState(() => _clipboardUrl = null);
+      if (submit) {
+        await ref
+            .read(ingestControllerProvider.notifier)
+            .submitQueryOrUrl(pasted);
+      }
+    } catch (_) {}
   }
 
   Future<void> _openLocalImportDialog(IngestController controller) async {
@@ -42,10 +124,12 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
     final youtubeEnabled = ingestConfig?.youtubeEnabled ?? true;
     final remoteNotice = ingestConfig?.remoteNotice;
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
+    final hasQueryText = _queryController.text.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('New Project'),
+        title: const Text('Import Video'),
         actions: const [QuotaStatusBadge()],
       ),
       body: SingleChildScrollView(
@@ -79,55 +163,175 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
               ),
               const SizedBox(height: 12),
             ],
-            Text(
-              'Import from YouTube or Phone',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: studio.glassBorder),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Paste a video link, search a topic, or pick an MP4 saved on your phone.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _queryController,
-                    enabled: youtubeEnabled,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: controller.submitQueryOrUrl,
-                    decoration: InputDecoration(
-                      labelText: youtubeEnabled
-                          ? 'Paste YouTube link or search'
-                          : 'YouTube import is currently unavailable',
-                      hintText: 'https://youtube.com/watch?v=... or topic',
-                      prefixIcon: const Icon(Icons.link),
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      StudioIconBadge(
+                        icon: Icons.video_call_rounded,
+                        color: studio.brandStart,
+                        size: 34,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Import from YouTube or Phone',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Paste a video link, search keywords, or choose a local MP4.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'Search',
-                  onPressed: (state.isLoading || !youtubeEnabled)
-                      ? null
-                      : () =>
-                            controller.submitQueryOrUrl(_queryController.text),
-                  icon: const Icon(Icons.search),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: state.isLoading
-                  ? null
-                  : () => _openLocalImportDialog(controller),
-              icon: const Icon(Icons.video_file_outlined, size: 18),
-              label: const Text('Pick Video from Phone (.mp4)'),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _queryController,
+                          enabled: youtubeEnabled,
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: controller.submitQueryOrUrl,
+                          decoration: InputDecoration(
+                            labelText: youtubeEnabled
+                                ? 'YouTube link or search topic'
+                                : 'YouTube import is currently unavailable',
+                            hintText: 'https://youtube.com/watch?v=...',
+                            prefixIcon: Icon(
+                              Icons.link_rounded,
+                              color: studio.aiStart,
+                            ),
+                            suffixIcon: hasQueryText
+                                ? IconButton(
+                                    tooltip: 'Clear',
+                                    onPressed: () {
+                                      _queryController.clear();
+                                      _refreshClipboardSuggestion();
+                                    },
+                                    icon: const Icon(Icons.close_rounded),
+                                  )
+                                : IconButton(
+                                    tooltip: 'Paste',
+                                    onPressed: youtubeEnabled
+                                        ? () => _pasteFromClipboard()
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.content_paste_rounded,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      StudioGradientButton(
+                        onPressed: (state.isLoading || !youtubeEnabled)
+                            ? null
+                            : () => controller.submitQueryOrUrl(
+                                _queryController.text,
+                              ),
+                        compact: true,
+                        icon: Icons.search,
+                        label: 'Find',
+                      ),
+                    ],
+                  ),
+                  if (_clipboardUrl != null &&
+                      youtubeEnabled &&
+                      _clipboardUrl != _queryController.text.trim()) ...[
+                    const SizedBox(height: 10),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: state.isLoading
+                          ? null
+                          : () {
+                              final url = _clipboardUrl!;
+                              _queryController.text = url;
+                              _queryController.selection =
+                                  TextSelection.collapsed(offset: url.length);
+                              setState(() => _clipboardUrl = null);
+                              controller.submitQueryOrUrl(url);
+                            },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: studio.aiStart.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: studio.aiStart.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.content_paste_go_rounded,
+                              size: 18,
+                              color: studio.aiStart,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Copied link detected',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: studio.aiStart,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    _clipboardUrl!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            StudioStatusPill(
+                              label: 'Paste & Load',
+                              gradient: studio.aiGradient,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  StudioPillButton(
+                    onPressed: state.isLoading
+                        ? null
+                        : () => _openLocalImportDialog(controller),
+                    icon: Icons.video_file_outlined,
+                    label: 'Pick Video from Phone (.mp4)',
+                  ),
+                ],
+              ),
             ),
             if (state.isLoading) ...[
               const SizedBox(height: 16),
@@ -326,11 +530,7 @@ class _SelectedVideoCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ] else if (state.previewUrl != null) ...[
-              ClipVideoPlayer(
-                networkUrl: state.previewUrl,
-                maxHeight: 190,
-                autoPlay: true,
-              ),
+              ClipVideoPlayer(networkUrl: state.previewUrl, maxHeight: 190),
               const SizedBox(height: 12),
             ] else if (video.thumbnailUrl != null &&
                 video.thumbnailUrl!.isNotEmpty) ...[
@@ -467,50 +667,83 @@ class _SelectedVideoCard extends StatelessWidget {
             if (isComplete &&
                 state.isCachedDownload &&
                 video.channelId != 'local')
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Chip(
-                    avatar: const Icon(Icons.check_circle_outline, size: 16),
-                    label: Text(
-                      'Cached on phone (${_formatMb(state.cachedSizeBytes)})',
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: StudioThemeColors.of(
+                    context,
+                  ).success.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: StudioThemeColors.of(
+                      context,
+                    ).success.withValues(alpha: 0.28),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    StudioIconBadge(
+                      icon: Icons.offline_pin_rounded,
+                      color: StudioThemeColors.of(context).success,
+                      size: 34,
+                      iconSize: 18,
                     ),
-                  ),
-                  TextButton.icon(
-                    onPressed: onRedownload,
-                    icon: const Icon(Icons.refresh, size: 18),
-                    label: const Text('Refresh Source'),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Saved for Offline • ${_formatMb(state.cachedSizeBytes)}',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            'Ready on device for instant reel export',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    StudioPillButton(
+                      onPressed: onRedownload,
+                      compact: true,
+                      accentColor: StudioThemeColors.of(context).aiStart,
+                      icon: Icons.sync_rounded,
+                      label: 'Re-sync Source',
+                    ),
+                  ],
+                ),
               ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
+            StudioPillButton(
               onPressed: onImportLocalCaptions,
-              icon: const Icon(Icons.subtitles_outlined),
-              label: Text(
-                state.loadedCaptions == null
-                    ? 'Add Subtitles (.srt / .vtt)'
-                    : 'Change Subtitles (.srt / .vtt)',
-              ),
+              accentColor: StudioThemeColors.of(context).aiStart,
+              icon: Icons.subtitles_outlined,
+              label: state.loadedCaptions == null
+                  ? 'Add Subtitles (.srt / .vtt)'
+                  : 'Change Subtitles (.srt / .vtt)',
             ),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.icon(
+                  child: StudioGradientButton(
                     onPressed: () => context.push('/highlights'),
-                    icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Find Best Clips'),
+                    icon: Icons.auto_awesome_outlined,
+                    label: 'Find Best Clips',
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: StudioPillButton(
                     onPressed: () => context.push('/trim-render'),
-                    icon: const Icon(Icons.content_cut),
-                    label: const Text('Open Editor'),
+                    icon: Icons.content_cut,
+                    label: 'Open Editor',
                   ),
                 ),
               ],

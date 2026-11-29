@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/widgets/pipeline_progress_card.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../ingest/ingest_controller.dart';
 import '../ingest/media_storage_manager.dart';
 import '../render/clip_video_player.dart';
@@ -150,7 +151,7 @@ class _ProjectReelsSheetBody extends ConsumerWidget {
                                         .read(mediaExporterProvider)
                                         .shareVideo(
                                           reel.path,
-                                          text: 'Created with ClipForge',
+                                          text: 'Created with ClipForge AI',
                                         ),
                                     icon: const Icon(
                                       Icons.share_outlined,
@@ -197,26 +198,13 @@ class _ProjectReelsSheetBody extends ConsumerWidget {
     WidgetRef ref,
     VideoProjectGroup project,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Project?'),
-        content: Text(
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete Project?',
+      message:
           'This will remove all ${project.reels.length} exported reel(s) for "${project.title}".',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
     );
-    if (confirmed != true || !context.mounted) {
+    if (!confirmed || !context.mounted) {
       return;
     }
     final mediaDir = await ref.read(ingestDirectoryResolverProvider)();
@@ -269,7 +257,7 @@ class _ProjectReelsSheetBody extends ConsumerWidget {
               onPressed: () async {
                 await ref
                     .read(mediaExporterProvider)
-                    .shareVideo(reel.path, text: 'Created with ClipForge');
+                    .shareVideo(reel.path, text: 'Created with ClipForge AI');
               },
             ),
             ModalActionIconButton(
@@ -278,6 +266,15 @@ class _ProjectReelsSheetBody extends ConsumerWidget {
               backgroundColor: theme.colorScheme.errorContainer,
               foregroundColor: theme.colorScheme.onErrorContainer,
               onPressed: () async {
+                final confirmed = await showDeleteConfirmDialog(
+                  dialogContext,
+                  title: 'Delete Reel?',
+                  message:
+                      'Delete "${reel.name}" from ClipForge AI app storage? Any copy saved to your phone gallery will stay there.',
+                );
+                if (!confirmed) {
+                  return;
+                }
                 await ref
                     .read(mediaStorageManagerProvider)
                     .deleteSavedReel(reel.path);

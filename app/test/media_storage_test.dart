@@ -251,14 +251,14 @@ void main() {
 
       // Reuses existing cached file without calling downloadVideoStream
       expect(source.downloadCalls, 0);
-      expect(find.text('Cached on phone (2.0 MB)'), findsOneWidget);
-      expect(find.text('Refresh Source'), findsOneWidget);
+      expect(find.text('Saved for Offline • 2.0 MB'), findsOneWidget);
+      expect(find.text('Re-sync Source'), findsOneWidget);
       expect(find.text('Find Best Clips'), findsOneWidget);
       expect(find.text('Open Editor'), findsOneWidget);
 
-      // Explicit Refresh Source deletes old source and downloads fresh
-      await tester.ensureVisible(find.text('Refresh Source'));
-      await tester.tap(find.text('Refresh Source'));
+      // Explicit Re-sync Source deletes old source and downloads fresh
+      await tester.ensureVisible(find.text('Re-sync Source'));
+      await tester.tap(find.text('Re-sync Source'));
       await tester.pumpAndSettle();
 
       expect(storage.deleted, isTrue);
@@ -389,10 +389,22 @@ void main() {
 
       await tester.tap(find.byTooltip('Delete cached video'));
       await tester.pumpAndSettle();
+      expect(find.text('Delete Cached Video?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(File('${tempDir.path}/srcVid01.mp4').existsSync(), isTrue);
+
+      await tester.tap(find.byTooltip('Delete cached video'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
       expect(find.text('Cached Source Videos (0)'), findsOneWidget);
       expect(File('${tempDir.path}/srcVid01.mp4').existsSync(), isFalse);
 
       await tester.tap(find.byTooltip('Delete reel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete Reel?'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(find.text('Exported Reels (0)'), findsOneWidget);
       expect(

@@ -85,6 +85,7 @@ class SlmDetector implements HighlightDetector {
       final status = await _modelManager.inspectStatus(
         config: modelConfig,
         modelsDir: modelsDir,
+        verifySha256: false,
       );
       return status.isRamCompatible &&
           status.installState == SlmModelInstallState.installed;

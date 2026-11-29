@@ -52,11 +52,26 @@ final slmDetectorProvider = Provider<SlmDetector>((ref) {
       if (config == null) {
         return null;
       }
+      final dlState = ref.read(slmModelDownloadControllerProvider);
       final selectedId = ref
           .read(userPreferencesProvider)
           .value
           ?.selectedSlmModelId;
-      return config.resolveSlmModel(selectedId);
+      final preferred = (selectedId != null && selectedId.trim().isNotEmpty)
+          ? selectedId
+          : dlState.activeModelId;
+      final resolved = config.resolveSlmModel(preferred);
+      if (dlState.statusesById[resolved.effectiveId]?.installState ==
+          SlmModelInstallState.installed) {
+        return resolved;
+      }
+      for (final model in config.availableSlmModels) {
+        if (dlState.statusesById[model.effectiveId]?.installState ==
+            SlmModelInstallState.installed) {
+          return model;
+        }
+      }
+      return resolved;
     },
     resolveModelsDir: ref.watch(slmModelsDirectoryProvider),
     isSlmEntitled: () async {

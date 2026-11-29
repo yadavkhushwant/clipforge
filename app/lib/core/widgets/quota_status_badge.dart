@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/app_providers.dart';
+import '../theme/app_theme.dart';
 
 /// Compact AppBar badge showing today's remaining export quota or a subtle
 /// loading indicator while quota/entitlement is resolving.
@@ -61,12 +62,10 @@ class QuotaStatusBadge extends ConsumerWidget {
     }
 
     final isEmpty = remaining <= 0;
-    final bgColor = isEmpty
-        ? theme.colorScheme.errorContainer
-        : theme.colorScheme.primaryContainer.withValues(alpha: 0.72);
-    final fgColor = isEmpty
-        ? theme.colorScheme.onErrorContainer
-        : theme.colorScheme.onPrimaryContainer;
+    final studio = StudioThemeColors.of(context);
+    final accent = isEmpty ? theme.colorScheme.error : studio.success;
+    final bgColor = accent.withValues(alpha: 0.14);
+    final fgColor = theme.colorScheme.onSurface;
     final label = limit != null ? '$remaining/$limit left' : '$remaining left';
 
     return Padding(
@@ -79,11 +78,12 @@ class QuotaStatusBadge extends ConsumerWidget {
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: accent.withValues(alpha: 0.35)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.bolt, size: 14, color: fgColor),
+              Icon(Icons.bolt, size: 14, color: accent),
               const SizedBox(width: 4),
               Text(
                 label,

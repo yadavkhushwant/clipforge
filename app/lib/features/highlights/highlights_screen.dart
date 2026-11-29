@@ -7,12 +7,16 @@ import '../../core/interfaces/video_renderer.dart';
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/pipeline_progress_card.dart';
 import '../../core/widgets/quota_status_badge.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../ingest/ingest_controller.dart';
 import '../render/clip_video_player.dart';
 import '../settings/studio_defaults_sheet.dart';
 import 'highlights_controller.dart';
+import 'mode_b/slm_model_manager.dart';
+import 'mode_b/slm_providers.dart';
 
 class HighlightsScreen extends ConsumerStatefulWidget {
   const HighlightsScreen({super.key});
@@ -51,8 +55,34 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
         ref.watch(userPreferencesProvider).value ?? const UserPreferences();
     final slmUnlocked =
         ref.watch(entitlementProvider).value?.data.limits.slmUnlocked ?? false;
+    final remote = ref.watch(remoteConfigProvider).value?.data;
+    final dlState = ref.watch(slmModelDownloadControllerProvider);
+    final activeModelId =
+        dlState.activeModelId ??
+        (prefs.selectedSlmModelId.isNotEmpty
+            ? prefs.selectedSlmModelId
+            : remote?.slmModel.effectiveId);
+    final slmInstalled =
+        (activeModelId != null &&
+            dlState.statusesById[activeModelId]?.installState ==
+                SlmModelInstallState.installed) ||
+        dlState.statusesById.values.any(
+          (s) => s.installState == SlmModelInstallState.installed,
+        );
+    final canUseAiScan =
+        (slmUnlocked && slmInstalled) ||
+        state.requestedMode == HighlightMode.slm;
     final controller = ref.read(highlightsControllerProvider.notifier);
+    ref.listen(
+      slmModelDownloadControllerProvider,
+      (_, _) => controller.refreshRecommendedMode(),
+    );
+    ref.listen(
+      entitlementProvider,
+      (_, _) => controller.refreshRecommendedMode(),
+    );
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
     final busy = state.isDetecting || state.isBatchRendering;
     final canSwitchToQuickMidAi =
         state.isDetecting &&
@@ -83,12 +113,11 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
             if (ingest.selectedVideo != null)
               Card(
                 child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: theme.colorScheme.primaryContainer,
-                    child: Icon(
-                      Icons.ondemand_video_outlined,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
+                  leading: StudioIconBadge(
+                    icon: Icons.ondemand_video_outlined,
+                    color: studio.brandStart,
+                    size: 40,
+                    iconSize: 20,
                   ),
                   title: Text(
                     ingest.selectedVideo!.title,
@@ -107,104 +136,132 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               onChanged: () => controller.syncWithStudioDefaults(rerun: true),
             ),
             const SizedBox(height: 12),
-            SegmentedButton<HighlightMode>(
-              segments: [
-                const ButtonSegment<HighlightMode>(
-                  value: HighlightMode.algorithmic,
-                  label: Text('Quick Scan'),
-                  icon: Icon(Icons.bolt),
-                ),
-                ButtonSegment<HighlightMode>(
+            StudioSegmentedTabs<HighlightMode>(
+              items: [
+                StudioSegmentItem<HighlightMode>(
                   value: HighlightMode.slm,
-                  label: Text(
-                    slmUnlocked ? 'AI Deep Scan' : 'AI Deep Scan (Pro)',
-                  ),
-                  icon: Icon(
-                    slmUnlocked ? Icons.auto_awesome : Icons.lock_outline,
-                  ),
+                  label: slmUnlocked ? 'AI Deep Scan' : 'AI Deep Scan (Pro)',
+                  icon: slmUnlocked ? Icons.auto_awesome : Icons.lock_outline,
+                  useAiAccent: true,
+                  enabled: canUseAiScan && !busy,
+                ),
+                StudioSegmentItem<HighlightMode>(
+                  value: HighlightMode.algorithmic,
+                  label: 'Quick Scan',
+                  icon: Icons.bolt,
+                  enabled: !(busy && !canSwitchToQuickMidAi),
                 ),
               ],
-              selected: {state.requestedMode},
-              onSelectionChanged: (busy && !canSwitchToQuickMidAi)
+              selected: state.requestedMode,
+              onChanged: (busy && !canSwitchToQuickMidAi)
                   ? null
-                  : (selection) {
-                      final next = selection.first;
+                  : (next) {
                       if (canSwitchToQuickMidAi && next == HighlightMode.slm) {
                         return;
                       }
                       controller.setMode(next);
                     },
             ),
+            if (!slmUnlocked || !slmInstalled) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    slmUnlocked
+                        ? Icons.download_for_offline_outlined
+                        : Icons.lock_outline,
+                    size: 14,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      !slmUnlocked
+                          ? 'Upgrade to Pro to unlock on-device AI Deep Scan.'
+                          : 'Download an AI model on Home to enable AI Deep Scan.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () =>
+                        context.push(!slmUnlocked ? '/paywall' : '/home'),
+                    child: Text(!slmUnlocked ? 'Go Pro' : 'Get Model'),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Clip Length & Focus Topics',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final option in <({String label, int? sec})>[
-                          (label: 'Auto', sec: null),
-                          (label: '20s', sec: 20),
-                          (label: '30s', sec: 30),
-                          (label: '40s', sec: 40),
-                          (label: '60s', sec: 60),
-                        ])
-                          ChoiceChip(
-                            label: Text(option.label),
-                            selected:
-                                state.selectedClipLengthSeconds == option.sec,
-                            onSelected: busy
-                                ? null
-                                : (_) => controller.applyCustomOptions(
-                                    customHooksRaw: _hooksController.text,
-                                    clipLengthSeconds: option.sec,
-                                    updateClipLength: true,
-                                  ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
                     Row(
                       children: [
+                        StudioIconBadge(
+                          icon: Icons.tag_rounded,
+                          color: studio.aiStart,
+                          size: 30,
+                          iconSize: 16,
+                        ),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            controller: _hooksController,
-                            enabled: !busy,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (value) => controller
-                                .applyCustomOptions(customHooksRaw: value),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              labelText: 'Focus topics or keywords (optional)',
-                              hintText:
-                                  'e.g. tariff, mistake, behind the scenes',
+                          child: Text(
+                            'Focus Topics',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        FilledButton.tonal(
-                          onPressed: busy
-                              ? null
-                              : () => controller.applyCustomOptions(
-                                  customHooksRaw: _hooksController.text,
-                                ),
-                          child: const Text('Apply'),
+                        StudioStatusPill(
+                          label: 'Optional',
+                          color: studio.aiStart,
                         ),
                       ],
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Optional — leave blank to auto-detect viral moments, or type topics/keywords to focus on.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _hooksController,
+                      enabled: !busy,
+                      minLines: 2,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (value) =>
+                          controller.applyCustomOptions(customHooksRaw: value),
+                      decoration: InputDecoration(
+                        labelText: 'Focus topics or keywords (optional)',
+                        hintText:
+                            'e.g. tariff, biggest mistake, behind the scenes, pricing',
+                        suffixIcon: _hooksController.text.isNotEmpty && !busy
+                            ? IconButton(
+                                tooltip: 'Clear topics',
+                                onPressed: () {
+                                  _hooksController.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              )
+                            : null,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
                     const SizedBox(height: 12),
-                    FilledButton.icon(
+                    StudioGradientButton(
+                      useAiGradient: state.requestedMode == HighlightMode.slm,
                       onPressed: busy
                           ? null
                           : () async {
@@ -217,12 +274,10 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                                 await controller.detectFromCurrentIngest();
                               }
                             },
-                      icon: const Icon(Icons.auto_awesome),
-                      label: Text(
-                        state.hasScannedCurrentVideo
-                            ? 'Scan Again'
-                            : 'Find Best Clips',
-                      ),
+                      icon: Icons.auto_awesome,
+                      label: state.hasScannedCurrentVideo
+                          ? 'Scan Again'
+                          : 'Find Best Clips',
                     ),
                   ],
                 ),
@@ -482,14 +537,13 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
             ],
             if (state.candidates.isNotEmpty && !state.isBatchRendering) ...[
               const SizedBox(height: 18),
-              FilledButton.icon(
+              StudioGradientButton(
                 onPressed: state.checkedCount > 0 && !state.isDetecting
                     ? controller.generateAndExportSelectedReels
                     : null,
-                icon: const Icon(Icons.auto_awesome),
-                label: Text(
-                  'Generate & Export ${state.checkedCount} Reel${state.checkedCount == 1 ? '' : 's'}',
-                ),
+                icon: Icons.auto_awesome,
+                label:
+                    'Generate & Export ${state.checkedCount} Reel${state.checkedCount == 1 ? '' : 's'}',
               ),
               const SizedBox(height: 6),
               Text(
@@ -754,6 +808,7 @@ class _CandidateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
     final scorePct = (candidate.score * 100).round().clamp(1, 100);
     final reasons = (candidate.reason ?? '')
         .split(RegExp(r'[;|•]+'))
@@ -763,21 +818,22 @@ class _CandidateCard extends StatelessWidget {
         .toList();
 
     final borderColor = checked
-        ? theme.colorScheme.primary.withValues(alpha: 0.45)
+        ? studio.brandStart.withValues(alpha: 0.35)
         : theme.colorScheme.outlineVariant;
+    final isTopScore = scorePct >= 80;
 
     return Card(
       margin: const EdgeInsets.only(top: 12),
-      elevation: checked ? 2 : 0,
+      elevation: 0,
       color: checked
           ? theme.colorScheme.surfaceContainerLow
           : theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
         side: BorderSide(color: borderColor),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -787,23 +843,7 @@ class _CandidateCard extends StatelessWidget {
                   value: checked,
                   onChanged: busy ? null : (_) => onToggleCheck(),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '#${index + 1}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
+                StudioStatusPill(label: '#${index + 1}', color: studio.aiStart),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -814,33 +854,11 @@ class _CandidateCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.local_fire_department_outlined,
-                        size: 14,
-                        color: theme.colorScheme.onSecondaryContainer,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '$scorePct%',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ],
-                  ),
+                StudioStatusPill(
+                  label: '$scorePct%',
+                  icon: Icons.local_fire_department_rounded,
+                  gradient: isTopScore ? studio.brandGradient : null,
+                  color: isTopScore ? null : studio.success,
                 ),
               ],
             ),
@@ -849,13 +867,10 @@ class _CandidateCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      minHeight: 5,
-                      value: candidate.score.clamp(0.05, 1.0),
-                    ),
+                  const SizedBox(height: 8),
+                  StudioGradientProgressBar(
+                    value: candidate.score.clamp(0.05, 1.0),
+                    height: 4,
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -903,16 +918,19 @@ class _CandidateCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      OutlinedButton.icon(
+                      StudioPillButton(
                         onPressed: onPreview,
-                        icon: const Icon(Icons.play_circle_outline, size: 18),
-                        label: const Text('Preview'),
+                        compact: true,
+                        accentColor: studio.aiStart,
+                        icon: Icons.play_circle_outline,
+                        label: 'Preview',
                       ),
                       const SizedBox(width: 8),
-                      TextButton.icon(
+                      StudioPillButton(
                         onPressed: busy ? null : onEditInStudio,
-                        icon: const Icon(Icons.tune, size: 18),
-                        label: const Text('Studio Edit'),
+                        compact: true,
+                        icon: Icons.tune_rounded,
+                        label: 'Studio Edit',
                       ),
                     ],
                   ),

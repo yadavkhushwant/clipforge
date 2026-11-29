@@ -27,6 +27,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import 'fakes.dart';
 
@@ -724,6 +725,180 @@ void main() {
       expect(find.textContaining('Exporting Reel 2/4'), findsOneWidget);
       expect(find.text('55%'), findsOneWidget);
       expect(find.text('Open'), findsOneWidget);
+
+      // Completed background scan stays visible on Home so user can export reels.
+      container
+          .read(ingestControllerProvider.notifier)
+          .state = const IngestState(
+        selectedVideo: SourceVideoMetadata(
+          videoId: 'vid-done',
+          title: 'Podcast Episode',
+          channelName: '@PodHost',
+          duration: Duration(minutes: 10),
+          license: VideoLicense.unknown,
+        ),
+      );
+      container
+          .read(highlightsControllerProvider.notifier)
+          .state = const HighlightsState(
+        activeVideoId: 'vid-done',
+        hasScannedCurrentVideo: true,
+        isDetecting: false,
+        candidates: [
+          HighlightCandidate(
+            start: Duration(seconds: 10),
+            end: Duration(seconds: 40),
+            score: 0.9,
+            mode: HighlightMode.slm,
+          ),
+        ],
+      );
+      await tester.pump();
+
+      expect(find.text('1 Clips Ready • Podcast Episode'), findsOneWidget);
+      expect(find.text('Export Reels'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Create Reels protects active background job and offers resume or stop',
+    (tester) async {
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
+      final authRepo = FakeAuthRepository(
+        initialUser: const AuthUser(id: 'u-guard', email: 'guard@example.com'),
+      );
+      addTearDown(authRepo.dispose);
+
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+          GoRoute(
+            path: '/highlights',
+            builder: (_, _) => const Scaffold(body: Text('Highlights Page')),
+          ),
+          GoRoute(
+            path: '/ingest',
+            builder: (_, _) => const Scaffold(body: Text('Ingest Page')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      final container = ProviderContainer(
+        overrides: [
+          offlineCacheRepositoryProvider.overrideWithValue(cache),
+          authRepositoryProvider.overrideWithValue(authRepo),
+          authUserProvider.overrideWithValue(
+            const AsyncData(
+              AuthUser(id: 'u-guard', email: 'guard@example.com'),
+            ),
+          ),
+          entitlementProvider.overrideWith(() => _SlowLoadingEntitlement()),
+          remainingQuotaProvider.overrideWith(() => _SlowLoadingQuota()),
+          remoteConfigProvider.overrideWithBuild((_, _) async => null),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_guard_empty',
+          ),
+          slmModelDownloadControllerProvider.overrideWith(
+            _NoopSlmController.new,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(theme: AppTheme.dark, routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Simulate active background batch export.
+      container
+          .read(ingestControllerProvider.notifier)
+          .state = const IngestState(
+        selectedVideo: SourceVideoMetadata(
+          videoId: 'vid-guard',
+          title: 'Keynote Talk',
+          channelName: '@Keynote',
+          duration: Duration(minutes: 10),
+          license: VideoLicense.unknown,
+        ),
+      );
+      container
+          .read(highlightsControllerProvider.notifier)
+          .state = const HighlightsState(
+        activeVideoId: 'vid-guard',
+        isBatchRendering: true,
+        batchCurrentClip: 1,
+        batchTotalClips: 3,
+        batchCurrentProgress: 0.45,
+        batchStageLabel: 'Step 3/4 • Rendering Reel 1 of 3...',
+      );
+      await tester.pump();
+
+      // 1. Tapping Create Reels shows warning dialog; Cancel keeps job alive.
+      await tester.tap(find.text('Create Reels'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Batch Export in Progress'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        container.read(highlightsControllerProvider).isBatchRendering,
+        isTrue,
+      );
+      expect(find.text('Exporting Reel 1/3'), findsOneWidget);
+
+      // 2. Open Active Job navigates straight back to /highlights with state intact.
+      await tester.tap(find.text('Create Reels'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('Open Active Job'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Highlights Page'), findsOneWidget);
+      expect(
+        container.read(highlightsControllerProvider).isBatchRendering,
+        isTrue,
+      );
+
+      // Navigate back to Home, switch to active clip scan, and confirm Stop & Start New.
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      container
+          .read(highlightsControllerProvider.notifier)
+          .state = const HighlightsState(
+        activeVideoId: 'vid-guard',
+        isDetecting: true,
+        scanProgress: 0.6,
+        scanStageLabel: 'AI Deep Scan running...',
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Create Reels'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('Clip Scan in Progress'), findsOneWidget);
+      await tester.tap(find.text('Stop & Start New'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Ingest Page'), findsOneWidget);
+      expect(container.read(highlightsControllerProvider).isDetecting, isFalse);
+      expect(container.read(ingestControllerProvider).selectedVideo, isNull);
     },
   );
 }

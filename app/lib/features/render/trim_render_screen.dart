@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/video_renderer.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/pipeline_progress_card.dart';
 import '../../core/widgets/quota_status_badge.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../ingest/ingest_controller.dart';
 import '../settings/studio_defaults_sheet.dart';
 import 'clip_video_player.dart';
@@ -145,22 +147,9 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                                   ),
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primaryContainer,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  '${currentLenSec}s clip',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: theme.colorScheme.onPrimaryContainer,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                              StudioStatusPill(
+                                label: '${currentLenSec}s clip',
+                                color: StudioThemeColors.of(context).brandStart,
                               ),
                             ],
                           ),
@@ -209,27 +198,27 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SegmentedButton<_EditorTab>(
-                    segments: const [
-                      ButtonSegment<_EditorTab>(
+                  StudioSegmentedTabs<_EditorTab>(
+                    items: const [
+                      StudioSegmentItem<_EditorTab>(
                         value: _EditorTab.trim,
-                        icon: Icon(Icons.content_cut, size: 18),
-                        label: Text('Trim'),
+                        icon: Icons.content_cut,
+                        label: 'Trim',
                       ),
-                      ButtonSegment<_EditorTab>(
+                      StudioSegmentItem<_EditorTab>(
                         value: _EditorTab.captions,
-                        icon: Icon(Icons.subtitles_outlined, size: 18),
-                        label: Text('Captions'),
+                        icon: Icons.subtitles_outlined,
+                        label: 'Captions',
+                        useAiAccent: true,
                       ),
-                      ButtonSegment<_EditorTab>(
+                      StudioSegmentItem<_EditorTab>(
                         value: _EditorTab.presets,
-                        icon: Icon(Icons.tune, size: 18),
-                        label: Text('Presets'),
+                        icon: Icons.tune,
+                        label: 'Presets',
                       ),
                     ],
-                    selected: {_activeTab},
-                    onSelectionChanged: (sel) =>
-                        setState(() => _activeTab = sel.first),
+                    selected: _activeTab,
+                    onChanged: (next) => setState(() => _activeTab = next),
                   ),
                   const SizedBox(height: 10),
                   if (_activeTab == _EditorTab.trim)
@@ -526,27 +515,29 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                   ),
                 ),
               if (isRendering)
-                OutlinedButton.icon(
+                StudioPillButton(
                   onPressed: controller.cancelRender,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: const Text('Cancel Render'),
+                  accentColor: theme.colorScheme.error,
+                  icon: Icons.stop_circle_outlined,
+                  label: 'Cancel Render',
                 )
               else if (hasRenderedOutput) ...[
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton.icon(
+                      child: StudioPillButton(
                         onPressed: controller.saveToGallery,
-                        icon: const Icon(Icons.save_alt),
-                        label: const Text('Save to Gallery'),
+                        accentColor: StudioThemeColors.of(context).success,
+                        icon: Icons.save_alt,
+                        label: 'Save to Gallery',
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: FilledButton.icon(
+                      child: StudioGradientButton(
                         onPressed: controller.shareOutput,
-                        icon: const Icon(Icons.share_outlined),
-                        label: const Text('Share'),
+                        icon: Icons.share_outlined,
+                        label: 'Share',
                       ),
                     ),
                   ],
@@ -558,10 +549,10 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                   label: Text('Render ${targetHeight}p Reel Again'),
                 ),
               ] else
-                FilledButton.icon(
+                StudioGradientButton(
                   onPressed: controller.startRender,
-                  icon: const Icon(Icons.movie_filter_outlined),
-                  label: Text('Render ${targetHeight}p Reel'),
+                  icon: Icons.movie_filter_outlined,
+                  label: 'Render ${targetHeight}p Reel',
                 ),
             ],
           ),
@@ -672,11 +663,9 @@ class _StudioStageViewport extends StatelessWidget {
           Container(
             width: double.infinity,
             decoration: BoxDecoration(
-              color: const Color(0xFF14121D),
+              color: const Color(0xFF111114),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: theme.colorScheme.primary.withValues(alpha: 0.45),
-              ),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             padding: const EdgeInsets.all(8),
             child: Column(

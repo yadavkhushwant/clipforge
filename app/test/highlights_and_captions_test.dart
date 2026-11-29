@@ -229,16 +229,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Pre-scan toggle & CTA are presented before recommendations populate.
+      // Optional Focus Topics card is shown, and AI Deep Scan toggle appears first.
+      expect(find.text('Focus Topics'), findsOneWidget);
+      expect(find.text('Optional'), findsOneWidget);
       expect(find.text('Find Best Clips'), findsOneWidget);
       expect(container.read(highlightsControllerProvider).candidates, isEmpty);
 
-      // Select 30s clip length, enter custom hook "tariff", then tap Find Best Clips
-      await tester.enterText(find.byType(TextField), 'tariff');
-      await tester.tap(find.text('30s'));
+      // Update clip length via Reel Settings -> Change, enter custom hook "tariff", then tap Find Best Clips
+      await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Find Best Clips'));
-      await tester.tap(find.text('Find Best Clips'));
+      await tester.tap(find.text('30s'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Save Defaults'));
+      await tester.tap(find.text('Save Defaults'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'tariff');
+      await tester.pump();
+      await tester.ensureVisible(find.text('Scan Again'));
+      await tester.tap(find.text('Scan Again'));
       await tester.pumpAndSettle();
 
       final st = container.read(highlightsControllerProvider);

@@ -11,6 +11,7 @@ import '../ingest/ingest_controller.dart';
 import '../render/reel_render_runner.dart';
 import '../settings/studio_defaults_sheet.dart';
 import 'mode_a/algorithmic_highlight_detector.dart';
+import 'mode_b/slm_model_manager.dart';
 import 'mode_b/slm_providers.dart';
 
 final algorithmicDetectorProvider = Provider<HighlightDetector>(
@@ -177,7 +178,42 @@ class HighlightsState {
 
 class HighlightsController extends Notifier<HighlightsState> {
   bool _batchCancelRequested = false;
+  bool _userManuallyPickedMode = false;
   int _detectionEpoch = 0;
+  int _batchEpoch = 0;
+
+  bool _isAiReadyFast() {
+    final slmUnlocked =
+        ref.read(entitlementProvider).value?.data.limits.slmUnlocked ?? false;
+    if (!slmUnlocked) {
+      return false;
+    }
+    final dlState = ref.read(slmModelDownloadControllerProvider);
+    final activeId = dlState.activeModelId;
+    if (activeId != null &&
+        dlState.statusesById[activeId]?.installState ==
+            SlmModelInstallState.installed) {
+      return true;
+    }
+    return dlState.statusesById.values.any(
+      (s) => s.installState == SlmModelInstallState.installed,
+    );
+  }
+
+  void refreshRecommendedMode() {
+    if (_userManuallyPickedMode ||
+        state.hasScannedCurrentVideo ||
+        state.isDetecting) {
+      return;
+    }
+    if (_isAiReadyFast() && state.requestedMode != HighlightMode.slm) {
+      state = state.copyWith(
+        requestedMode: HighlightMode.slm,
+        effectiveMode: HighlightMode.slm,
+        clearFallbackNotice: true,
+      );
+    }
+  }
 
   @override
   HighlightsState build() {
@@ -189,6 +225,7 @@ class HighlightsController extends Notifier<HighlightsState> {
         }
       },
     );
+
     final prefs = ref.read(userPreferencesProvider).value;
     final defaultMode = prefs != null
         ? parseHighlightMode(prefs.defaultHighlightMode)
@@ -205,7 +242,9 @@ class HighlightsController extends Notifier<HighlightsState> {
   /// videos or starting a new project.
   void resetForNewVideo({String? videoId}) {
     _detectionEpoch++;
+    _batchEpoch++;
     _batchCancelRequested = false;
+    _userManuallyPickedMode = false;
     final prefs = ref.read(userPreferencesProvider).value;
     state = HighlightsState(
       activeVideoId: videoId,
@@ -230,17 +269,17 @@ class HighlightsController extends Notifier<HighlightsState> {
 
     final prefs = ref.read(userPreferencesProvider).value;
     final defaultLen = prefs?.defaultClipLengthSeconds;
-    final slmReady = await ref
-        .read(slmDetectorProvider)
-        .isReadyForSlmDetection();
+    final slmReady =
+        _isAiReadyFast() ||
+        await ref.read(slmDetectorProvider).isReadyForSlmDetection();
     if (!ref.mounted) {
       return;
     }
 
-    if (!state.hasScannedCurrentVideo) {
-      final recommendedMode = slmReady
-          ? HighlightMode.slm
-          : HighlightMode.algorithmic;
+    if (!state.hasScannedCurrentVideo && !state.isDetecting) {
+      final recommendedMode = _userManuallyPickedMode
+          ? state.requestedMode
+          : (slmReady ? HighlightMode.slm : HighlightMode.algorithmic);
       state = state.copyWith(
         activeVideoId: currentVideoId,
         requestedMode: recommendedMode,
@@ -302,6 +341,7 @@ class HighlightsController extends Notifier<HighlightsState> {
   }
 
   Future<void> setMode(HighlightMode mode) async {
+    _userManuallyPickedMode = true;
     if (state.isDetecting &&
         state.requestedMode == HighlightMode.slm &&
         mode == HighlightMode.algorithmic) {
@@ -601,9 +641,12 @@ class HighlightsController extends Notifier<HighlightsState> {
               : const Duration(minutes: 5));
 
     _batchCancelRequested = false;
+    final batchEpoch = ++_batchEpoch;
     final exported = <String>[];
     var failedCount = 0;
     var cancelled = false;
+
+    bool isBatchStale() => !ref.mounted || batchEpoch != _batchEpoch;
 
     String? sourcePath = ingest.downloadedFilePath;
     if (sourcePath == null || sourcePath.isEmpty) {
@@ -624,7 +667,7 @@ class HighlightsController extends Notifier<HighlightsState> {
             .read(ingestControllerProvider.notifier)
             .prepareSourceForExport(
               onProgress: (frac) {
-                if (_batchCancelRequested || !ref.mounted) {
+                if (_batchCancelRequested || isBatchStale()) {
                   return;
                 }
                 final pct = (frac * 100).round();
@@ -636,7 +679,7 @@ class HighlightsController extends Notifier<HighlightsState> {
               },
             );
       } on IngestFailure catch (e) {
-        if (!ref.mounted) {
+        if (isBatchStale()) {
           return;
         }
         state = state.copyWith(
@@ -650,7 +693,7 @@ class HighlightsController extends Notifier<HighlightsState> {
         );
         return;
       } catch (e) {
-        if (!ref.mounted) {
+        if (isBatchStale()) {
           return;
         }
         state = state.copyWith(
@@ -659,17 +702,22 @@ class HighlightsController extends Notifier<HighlightsState> {
         );
         return;
       }
-      if (sourcePath == null || sourcePath.isEmpty || _batchCancelRequested) {
-        if (ref.mounted) {
-          state = state.copyWith(
-            isBatchRendering: false,
-            errorMessage: _batchCancelRequested
-                ? null
-                : 'Source video could not be prepared.',
-          );
-        }
+      if (isBatchStale()) {
         return;
       }
+      if (sourcePath == null || sourcePath.isEmpty || _batchCancelRequested) {
+        state = state.copyWith(
+          isBatchRendering: false,
+          errorMessage: _batchCancelRequested
+              ? null
+              : 'Source video could not be prepared.',
+        );
+        return;
+      }
+    }
+
+    if (isBatchStale()) {
+      return;
     }
 
     state = state.copyWith(
@@ -703,6 +751,12 @@ class HighlightsController extends Notifier<HighlightsState> {
       start: firstWindow.start,
       end: lastWindow.end,
     );
+    if (isBatchStale()) {
+      if (reserve.ok && reserve.reservationId != null) {
+        await releaseSingleClipQuotaSafely(ref, reserve.reservationId!);
+      }
+      return;
+    }
     if (!reserve.ok) {
       state = state.copyWith(
         isBatchRendering: false,
@@ -715,7 +769,7 @@ class HighlightsController extends Notifier<HighlightsState> {
     final reservationId = reserve.reservationId!;
 
     for (var step = 0; step < indices.length; step++) {
-      if (_batchCancelRequested) {
+      if (_batchCancelRequested || isBatchStale()) {
         cancelled = true;
         break;
       }
@@ -751,6 +805,11 @@ class HighlightsController extends Notifier<HighlightsState> {
       var clipCancelled = false;
       try {
         await for (final event in renderer.renderClip(request)) {
+          if (isBatchStale()) {
+            clipCancelled = true;
+            cancelled = true;
+            break;
+          }
           if (!event.isComplete) {
             final overall =
                 0.40 + (((step + event.fraction) / indices.length) * 0.55);
@@ -763,14 +822,24 @@ class HighlightsController extends Notifier<HighlightsState> {
             renderedPath = event.outputPath;
           }
         }
-        final finalPath = renderedPath ?? outputPath;
-        await exporter.saveToGallery(finalPath);
-        exported.add(finalPath);
-        state = state.copyWith(
-          batchCurrentProgress: (0.40 + (((step + 1) / indices.length) * 0.55))
-              .clamp(0.40, 0.96),
-          batchExportedPaths: List<String>.unmodifiable(exported),
-        );
+        if (isBatchStale() || _batchCancelRequested) {
+          clipCancelled = true;
+          cancelled = true;
+        } else {
+          final finalPath = renderedPath ?? outputPath;
+          await exporter.saveToGallery(finalPath);
+          exported.add(finalPath);
+          if (!isBatchStale()) {
+            state = state.copyWith(
+              batchCurrentProgress:
+                  (0.40 + (((step + 1) / indices.length) * 0.55)).clamp(
+                    0.40,
+                    0.96,
+                  ),
+              batchExportedPaths: List<String>.unmodifiable(exported),
+            );
+          }
+        }
       } on RenderFailure catch (e, st) {
         if (e.isCancelled || _batchCancelRequested) {
           clipCancelled = true;
@@ -801,10 +870,15 @@ class HighlightsController extends Notifier<HighlightsState> {
         }
       }
 
-      if (clipCancelled || _batchCancelRequested) {
+      if (clipCancelled || _batchCancelRequested || isBatchStale()) {
         cancelled = true;
         break;
       }
+    }
+
+    if (isBatchStale()) {
+      await releaseSingleClipQuotaSafely(ref, reservationId);
+      return;
     }
 
     if (exported.isNotEmpty) {

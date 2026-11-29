@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/widgets/studio_ui.dart';
 import 'auth_repository.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -172,7 +173,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      isOtpStep ? 'Verify Email OTP' : 'ClipForge',
+                      isOtpStep ? 'Verify Email OTP' : 'ClipForge AI',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
@@ -269,19 +270,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     ],
                     const SizedBox(height: 20),
                     if (isOtpStep) ...[
-                      FilledButton(
+                      StudioGradientButton(
                         onPressed: _isSubmitting
                             ? null
                             : _submitOtpVerification,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Verify & Continue'),
+                        isBusy: _isSubmitting,
+                        label: 'Verify & Continue',
                       ),
                       const SizedBox(height: 8),
                       TextButton(
@@ -300,26 +294,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         child: const Text('Back to Sign In'),
                       ),
                     ] else ...[
-                      FilledButton(
+                      StudioGradientButton(
                         onPressed: _isSubmitting ? null : _submitEmailAuth,
-                        child: _isSubmitting
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(_isSignUp ? 'Create Account' : 'Sign In'),
+                        isBusy: _isSubmitting,
+                        label: _isSignUp ? 'Create Account' : 'Sign In',
                       ),
                       const SizedBox(height: 12),
-                      OutlinedButton.icon(
+                      StudioPillButton(
                         onPressed: _isSubmitting ? null : _submitGoogleAuth,
-                        icon: const Icon(Icons.login),
-                        label: const Text('Continue with Google'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                        ),
+                        icon: Icons.login,
+                        label: 'Continue with Google',
                       ),
                       const SizedBox(height: 8),
                       TextButton(
@@ -333,7 +317,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         child: Text(
                           _isSignUp
                               ? 'Already have an account? Sign in'
-                              : 'New to ClipForge? Create an account',
+                              : 'New to ClipForge AI? Create an account',
                         ),
                       ),
                       TextButton(

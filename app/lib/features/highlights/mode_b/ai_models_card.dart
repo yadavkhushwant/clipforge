@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/interfaces/youtube_source.dart';
 import '../../../core/models/remote_config_dto.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/studio_ui.dart';
 import 'slm_model_manager.dart';
 import 'slm_providers.dart';
 
@@ -23,6 +25,7 @@ class AiModelsCard extends ConsumerWidget {
 
     final activeId = dlState.activeModelId ?? remote?.slmModel.effectiveId;
     final isLoadingConfig = remoteAsync.isLoading && models.isEmpty;
+    final studio = StudioThemeColors.of(context);
 
     return Card(
       child: Padding(
@@ -32,8 +35,13 @@ class AiModelsCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
+                StudioIconBadge(
+                  icon: Icons.auto_awesome,
+                  color: studio.aiStart,
+                  size: 30,
+                  iconSize: 16,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'On-Device AI Models',
@@ -107,7 +115,8 @@ class AiModelsCard extends ConsumerWidget {
                   onDownloadOrResume: () =>
                       controller.startOrResumeDownload(models[i]),
                   onPause: controller.pauseDownload,
-                  onDelete: () => controller.deleteModel(models[i]),
+                  onDelete: () =>
+                      _confirmDeleteModel(context, controller, models[i]),
                 ),
               ],
             ],
@@ -115,6 +124,26 @@ class AiModelsCard extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteModel(
+    BuildContext context,
+    SlmModelDownloadController controller,
+    SlmModelConfigDto model,
+  ) async {
+    final sizeText = model.sizeBytes > 0
+        ? ' (${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)} MB)'
+        : '';
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Remove AI Model?',
+      message:
+          'Remove "${model.displayName}"$sizeText from this device? You can download it again anytime.',
+      confirmLabel: 'Remove',
+    );
+    if (confirmed) {
+      await controller.deleteModel(model);
+    }
   }
 }
 
@@ -148,6 +177,7 @@ class _AiModelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
     final installState = status?.installState;
     final sizeText = model.sizeBytes > 0
         ? '${(model.sizeBytes / (1024 * 1024)).toStringAsFixed(0)} MB'
@@ -168,9 +198,10 @@ class _AiModelRow extends StatelessWidget {
               ),
             ),
             if (isActive)
-              const Chip(
-                label: Text('Active'),
-                visualDensity: VisualDensity.compact,
+              StudioStatusPill(
+                label: 'Active',
+                icon: Icons.check_circle_rounded,
+                color: studio.success,
               ),
           ],
         ),
@@ -224,44 +255,54 @@ class _AiModelRow extends StatelessWidget {
           ),
         if (isDownloadingThis && progress != null) ...[
           const SizedBox(height: 8),
-          LinearProgressIndicator(value: progress!.fraction),
+          StudioGradientProgressBar(
+            value: progress!.fraction ?? 0,
+            height: 6,
+            useAiGradient: true,
+          ),
           const SizedBox(height: 4),
           Text(_progressText(progress!), style: theme.textTheme.bodySmall),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
             if (isDownloadingThis)
-              OutlinedButton.icon(
+              StudioPillButton(
                 onPressed: onPause,
-                icon: const Icon(Icons.pause),
-                label: const Text('Pause Download'),
+                compact: true,
+                accentColor: studio.warning,
+                icon: Icons.pause,
+                label: 'Pause Download',
               )
             else if (installState == SlmModelInstallState.installed) ...[
               if (!isActive)
-                FilledButton.tonalIcon(
+                StudioPillButton(
                   onPressed: onSelect,
-                  icon: const Icon(Icons.check_circle_outline),
-                  label: const Text('Use Model'),
+                  compact: true,
+                  accentColor: studio.aiStart,
+                  icon: Icons.check_circle_outline,
+                  label: 'Use Model',
                 ),
-              OutlinedButton.icon(
+              StudioPillButton(
                 onPressed: anyDownloading ? null : onDelete,
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('Remove'),
+                compact: true,
+                accentColor: theme.colorScheme.error,
+                icon: Icons.delete_outline,
+                label: 'Remove',
               ),
             ] else
-              FilledButton.tonalIcon(
+              StudioPillButton(
                 onPressed: (anyDownloading || status?.isRamCompatible == false)
                     ? null
                     : onDownloadOrResume,
-                icon: const Icon(Icons.download),
-                label: Text(
-                  installState == SlmModelInstallState.partiallyDownloaded
-                      ? 'Resume Download'
-                      : 'Download Model',
-                ),
+                compact: true,
+                accentColor: studio.aiStart,
+                icon: Icons.download,
+                label: installState == SlmModelInstallState.partiallyDownloaded
+                    ? 'Resume Download'
+                    : 'Download Model',
               ),
           ],
         ),

@@ -416,10 +416,16 @@ void main() {
 
       expect(find.text('Free: 3/day'), findsOneWidget);
       expect(find.text('Pro: 50/day'), findsOneWidget);
-      expect(find.text('ClipForge Pro Monthly'), findsOneWidget);
+      final planFinder = find.text('ClipForge Pro Monthly');
+      await tester.scrollUntilVisible(planFinder, 120);
+      await tester.pumpAndSettle();
+      expect(planFinder, findsOneWidget);
       expect(subRepo.syncedUserId, 'user-paywall');
 
-      await tester.tap(find.text('Continue with Pro'));
+      final continueBtn = find.text('Continue with Pro');
+      await tester.scrollUntilVisible(continueBtn, 120);
+      await tester.pumpAndSettle();
+      await tester.tap(continueBtn);
       await tester.pumpAndSettle();
 
       expect(subRepo.purchaseCalls, 1);

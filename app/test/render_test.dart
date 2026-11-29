@@ -404,7 +404,7 @@ void main() {
         const Duration(milliseconds: 10500),
       );
 
-      final saveBtn = find.widgetWithText(OutlinedButton, 'Save to Gallery');
+      final saveBtn = find.text('Save to Gallery');
       await tester.scrollUntilVisible(saveBtn, 150);
       await tester.pumpAndSettle();
       await tester.tap(saveBtn);

@@ -5,12 +5,14 @@ import 'dart:io';
 import 'package:clipforge/core/interfaces/highlight_detector.dart';
 import 'package:clipforge/core/interfaces/slm_runtime.dart';
 import 'package:clipforge/core/interfaces/youtube_source.dart';
+import 'package:clipforge/core/models/entitlement_dto.dart';
 import 'package:clipforge/core/models/remote_config_dto.dart';
 import 'package:clipforge/core/models/user_preferences.dart';
 import 'package:clipforge/core/network/api_client.dart';
 import 'package:clipforge/core/providers/app_providers.dart';
 import 'package:clipforge/core/storage/offline_cache_repository.dart';
 import 'package:clipforge/features/auth/auth_repository.dart';
+import 'package:clipforge/features/highlights/highlights_controller.dart';
 import 'package:clipforge/features/highlights/mode_b/device_capability_checker.dart';
 import 'package:clipforge/features/highlights/mode_b/slm_detector.dart';
 import 'package:clipforge/features/highlights/mode_b/slm_highlight_schema.dart';
@@ -810,6 +812,99 @@ Here is the JSON:
               SlmModelInstallState.installed,
         ),
         isTrue,
+      );
+    },
+  );
+
+  test(
+    'HighlightsController defaults to HighlightMode.slm when SLM is unlocked and secondary model is installed',
+    () async {
+      final tempDir = Directory.systemTemp.createTempSync('clipforge_def_slm_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final bytes = utf8.encode('secondary-gguf-payload');
+      final digest = sha256.convert(bytes).toString();
+      final primary = const SlmModelConfigDto(
+        id: 'primary-not-dl',
+        name: 'Primary',
+        version: 'v1',
+        url: 'https://example.com/primary.gguf',
+        sha256: 'abc',
+        sizeBytes: 100,
+        minRamMb: 2048,
+      );
+      final secondary = SlmModelConfigDto(
+        id: 'secondary-dl',
+        name: 'Secondary',
+        version: 'v1',
+        url: 'https://example.com/secondary.gguf',
+        sha256: digest,
+        sizeBytes: bytes.length,
+        minRamMb: 2048,
+      );
+      final remoteConfig = RemoteConfigDto(
+        tiers: const {},
+        slmModel: primary,
+        slmModels: [primary, secondary],
+        quotaReservationTtlSeconds: 900,
+      );
+      final mgr = SlmModelManager(
+        downloader: ResumableDownloader(),
+        capabilityChecker: FakeCapabilityChecker(ramMb: 4096),
+      );
+      File(
+        mgr.resolveModelPath(tempDir.path, secondary),
+      ).writeAsBytesSync(bytes);
+
+      final ent = EntitlementDto(
+        userId: 'u-slm-def',
+        tier: 'pro',
+        status: 'active',
+        limits: const TierLimitsDto(
+          tier: 'pro',
+          dailyRenderLimit: 50,
+          maxResolution: 1080,
+          slmUnlocked: true,
+        ),
+        entitlementToken: 'tok',
+        tokenExpiresAt: DateTime.now().toUtc().add(const Duration(hours: 1)),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          userPreferencesProvider.overrideWith(_FixedPrefsNotifier.new),
+          remoteConfigProvider.overrideWith(
+            () => _FixedRemoteConfig(remoteConfig),
+          ),
+          entitlementProvider.overrideWithBuild(
+            (_, _) async =>
+                CachedResult(data: ent, fromCache: false, isStale: false),
+          ),
+          slmModelsDirectoryProvider.overrideWithValue(
+            () async => tempDir.path,
+          ),
+          deviceCapabilityCheckerProvider.overrideWithValue(
+            FakeCapabilityChecker(ramMb: 4096),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(entitlementProvider.future);
+      await container
+          .read(slmModelDownloadControllerProvider.notifier)
+          .refreshStatus();
+
+      final ctrl = container.read(highlightsControllerProvider.notifier);
+      await ctrl.syncForCurrentVideo();
+
+      expect(
+        container.read(highlightsControllerProvider).requestedMode,
+        HighlightMode.slm,
       );
     },
   );

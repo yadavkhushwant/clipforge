@@ -5,6 +5,8 @@ import '../../core/interfaces/highlight_detector.dart';
 import '../../core/interfaces/video_renderer.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../render/caption_design.dart';
 
 export '../render/caption_design.dart';
@@ -39,20 +41,26 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
         : 'Auto (20-45s)';
     final theme = Theme.of(context);
 
+    final studio = StudioThemeColors.of(context);
     final captionsSummary = prefs.defaultCaptionsEnabled
         ? '${captionStyleLabel(captionStyle)} • On'
         : 'Off (Credit only)';
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.tune, size: 18, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
+                StudioIconBadge(
+                  icon: Icons.tune_rounded,
+                  color: studio.aiStart,
+                  size: 30,
+                  iconSize: 16,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     title,
@@ -61,11 +69,7 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                StudioPillButton(
                   onPressed: !enabled
                       ? null
                       : () async {
@@ -77,27 +81,27 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
                             onChanged?.call();
                           }
                         },
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('Change'),
+                  compact: true,
+                  accentColor: studio.aiStart,
+                  icon: Icons.edit_outlined,
+                  label: 'Change',
                 ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Wrap(
-              spacing: 6,
+              spacing: 8,
               runSpacing: 6,
               children: [
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  avatar: const Icon(Icons.timer_outlined, size: 16),
-                  label: Text('Length: $clipLenText'),
+                StudioStatusPill(
+                  icon: Icons.timer_outlined,
+                  label: 'Length: $clipLenText',
+                  color: studio.brandStart,
                 ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  avatar: const Icon(Icons.subtitles_outlined, size: 16),
-                  label: Text('Captions: $captionsSummary'),
+                StudioStatusPill(
+                  icon: Icons.subtitles_outlined,
+                  label: 'Captions: $captionsSummary',
+                  color: studio.aiStart,
                 ),
               ],
             ),
@@ -256,10 +260,10 @@ Future<bool> showStudioDefaultsSheet(
                     ),
                   ],
                   const SizedBox(height: 16),
-                  FilledButton.icon(
+                  StudioGradientButton(
                     onPressed: () => Navigator.of(sheetContext).pop(true),
-                    icon: const Icon(Icons.check),
-                    label: const Text('Save Defaults'),
+                    icon: Icons.check_rounded,
+                    label: 'Save Defaults',
                   ),
                 ],
               ),

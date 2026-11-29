@@ -113,7 +113,7 @@ class CaptionDesignPreview extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
         gradient: const LinearGradient(
-          colors: [Color(0xFF19162B), Color(0xFF0E0D16)],
+          colors: [Color(0xFF141418), Color(0xFF09090B)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),

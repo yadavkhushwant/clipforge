@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+import 'studio_ui.dart';
+
 /// Spacious multi-step progress card used for clip scanning, reel rendering,
 /// and batch export pipelines.
 class PipelineProgressCard extends StatelessWidget {
@@ -23,18 +26,16 @@ class PipelineProgressCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
     final clamped = progress.clamp(0.0, 1.0);
     final pct = (clamped * 100).round();
 
     return Card(
-      elevation: 2,
-      color: theme.colorScheme.surfaceContainerHigh,
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: theme.colorScheme.primary.withValues(alpha: 0.45),
-          width: 1.4,
-        ),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: studio.aiStart.withValues(alpha: 0.32)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -44,19 +45,19 @@ class PipelineProgressCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
+                    gradient: studio.aiGradient,
+                    borderRadius: BorderRadius.circular(11),
                   ),
                   alignment: Alignment.center,
-                  child: SizedBox(
+                  child: const SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
-                      strokeWidth: 2.4,
-                      color: theme.colorScheme.onPrimaryContainer,
+                      strokeWidth: 2.3,
+                      color: Colors.white,
                     ),
                   ),
                 ),
@@ -66,36 +67,18 @@ class PipelineProgressCard extends StatelessWidget {
                     title,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$pct%',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
+                StudioStatusPill(label: '$pct%', gradient: studio.aiGradient),
               ],
             ),
             const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                minHeight: 10,
-                value: clamped,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              ),
+            StudioGradientProgressBar(
+              value: clamped,
+              height: 10,
+              useAiGradient: true,
             ),
             if (statusDetail != null && statusDetail!.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -103,7 +86,7 @@ class PipelineProgressCard extends StatelessWidget {
                 statusDetail!,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.primary,
+                  color: studio.aiStart,
                 ),
               ),
             ],
@@ -148,7 +131,7 @@ class _StepRow extends StatelessWidget {
       leading = Icon(
         Icons.check_circle,
         size: 18,
-        color: theme.colorScheme.secondary,
+        color: theme.colorScheme.tertiary,
       );
       textColor = theme.colorScheme.onSurfaceVariant;
     } else if (isActive) {

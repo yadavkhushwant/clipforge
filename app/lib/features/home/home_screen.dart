@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/quota_status_badge.dart';
+import '../../core/widgets/studio_ui.dart';
 import '../highlights/highlights_controller.dart';
 import '../highlights/mode_b/ai_models_card.dart';
 import '../highlights/mode_b/slm_providers.dart';
@@ -29,10 +31,29 @@ class HomeScreen extends ConsumerWidget {
     final projects = projectsAsync.value ?? const <VideoProjectGroup>[];
     final isLoadingProjects =
         projectsAsync.isLoading && !projectsAsync.hasValue;
+    final studio = StudioThemeColors.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ClipForge Studio'),
+        title: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                gradient: studio.brandGradient,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(
+                Icons.movie_filter_rounded,
+                size: 16,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text('ClipForge AI'),
+          ],
+        ),
         actions: [
           const QuotaStatusBadge(),
           IconButton(
@@ -49,20 +70,19 @@ class HomeScreen extends ConsumerWidget {
           children: [
             Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(24),
                 gradient: LinearGradient(
                   colors: [
-                    theme.colorScheme.primaryContainer.withValues(alpha: 0.72),
-                    theme.colorScheme.surfaceContainerHigh,
+                    studio.brandStart.withValues(alpha: 0.16),
+                    theme.colorScheme.surface,
+                    studio.aiStart.withValues(alpha: 0.14),
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                ),
+                border: Border.all(color: studio.glassBorder),
               ),
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -70,62 +90,51 @@ class HomeScreen extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      Chip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        avatar: const Icon(Icons.workspace_premium, size: 16),
-                        label: Text('$tierLabel • $resolutionLabel'),
+                      StudioStatusPill(
+                        label: '$tierLabel • $resolutionLabel',
+                        icon: Icons.workspace_premium,
+                        gradient: isPro ? studio.brandGradient : null,
+                        color: isPro ? null : studio.brandStart,
                       ),
-                      const Chip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        avatar: Icon(Icons.phone_android, size: 16),
-                        label: Text('On-Device'),
+                      StudioStatusPill(
+                        label: 'On-Device',
+                        icon: Icons.phone_android,
+                        color: studio.aiStart,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Text(
                     'Turn any video into vertical reels',
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
+                      letterSpacing: -0.5,
+                      height: 1.15,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Text(
                     'Preview any YouTube link or phone video, choose Quick Scan or AI Deep Scan, and export 9:16 reels with captions and creator credit.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
+                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Wrap(
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      FilledButton.icon(
-                        onPressed: () async {
-                          await ref
-                              .read(ingestControllerProvider.notifier)
-                              .reset();
-                          ref
-                              .read(highlightsControllerProvider.notifier)
-                              .resetForNewVideo();
-                          await ref
-                              .read(trimRenderControllerProvider.notifier)
-                              .reset();
-                          if (context.mounted) {
-                            context.push('/ingest');
-                          }
-                        },
-                        icon: const Icon(Icons.add_circle_outline),
-                        label: const Text('New Project'),
+                      StudioGradientButton(
+                        onPressed: () => _onCreateReelsPressed(context, ref),
+                        icon: Icons.auto_awesome_rounded,
+                        label: 'Create Reels',
                       ),
-                      FilledButton.tonalIcon(
+                      StudioPillButton(
                         onPressed: () => context.push('/paywall'),
-                        icon: const Icon(Icons.workspace_premium_outlined),
-                        label: Text(isPro ? 'Pro Plan' : 'Upgrade to Pro'),
+                        icon: Icons.workspace_premium_outlined,
+                        accentColor: isPro ? studio.success : studio.aiStart,
+                        label: isPro ? 'Pro Plan' : 'Upgrade to Pro',
                       ),
                     ],
                   ),
@@ -203,7 +212,7 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Tap New Project above to import a video and create your first batch of vertical reels.',
+                        'Tap Create Reels above to import a YouTube link or phone video and generate your first batch of vertical reels.',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
@@ -222,13 +231,11 @@ class HomeScreen extends ConsumerWidget {
                       horizontal: 14,
                       vertical: 8,
                     ),
-                    leading: CircleAvatar(
-                      radius: 22,
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Icon(
-                        Icons.movie_creation_outlined,
-                        color: theme.colorScheme.onPrimaryContainer,
-                      ),
+                    leading: StudioIconBadge(
+                      icon: Icons.movie_creation_outlined,
+                      color: studio.brandStart,
+                      size: 42,
+                      iconSize: 20,
                     ),
                     title: Text(
                       project.title,
@@ -254,6 +261,127 @@ class HomeScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+enum _CreateReelsAction { cancel, openActive, startNew }
+
+Future<void> _onCreateReelsPressed(BuildContext context, WidgetRef ref) async {
+  final highlights = ref.read(highlightsControllerProvider);
+  final trim = ref.read(trimRenderControllerProvider);
+  final ingest = ref.read(ingestControllerProvider);
+
+  final isTrimRunning =
+      trim.status == TrimRenderStatus.rendering ||
+      trim.status == TrimRenderStatus.reservingQuota;
+  final hasUnexportedClips =
+      !highlights.isBatchRendering &&
+      highlights.batchSummaryMessage == null &&
+      highlights.hasScannedCurrentVideo &&
+      highlights.candidates.isNotEmpty &&
+      ingest.selectedVideo != null;
+
+  final hasGuardState =
+      highlights.isBatchRendering ||
+      highlights.isDetecting ||
+      isTrimRunning ||
+      hasUnexportedClips;
+
+  if (hasGuardState) {
+    final String title;
+    final String message;
+    final String resumeLabel;
+    final String discardLabel;
+    final String targetRoute;
+
+    if (highlights.isBatchRendering) {
+      title = 'Batch Export in Progress';
+      message =
+          'Reels are currently exporting in the background. Starting a new project will stop the active export.';
+      resumeLabel = 'Open Active Job';
+      discardLabel = 'Stop & Start New';
+      targetRoute = '/highlights';
+    } else if (highlights.isDetecting) {
+      title = 'Clip Scan in Progress';
+      message =
+          'Clip detection is currently running in the background. Starting a new project will cancel the scan.';
+      resumeLabel = 'Open Active Job';
+      discardLabel = 'Stop & Start New';
+      targetRoute = '/highlights';
+    } else if (isTrimRunning) {
+      title = 'Reel Render in Progress';
+      message =
+          'A reel is currently rendering in the background. Starting a new project will cancel this render.';
+      resumeLabel = 'Open Active Job';
+      discardLabel = 'Stop & Start New';
+      targetRoute = '/trim-render';
+    } else {
+      title = 'Scanned Clips Ready';
+      message =
+          'You have ${highlights.candidates.length} suggested clip(s) ready to export. Starting a new project will discard them.';
+      resumeLabel = 'View Ready Clips';
+      discardLabel = 'Discard & Start New';
+      targetRoute = '/highlights';
+    }
+
+    final action = await showDialog<_CreateReelsAction>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_CreateReelsAction.cancel),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+              ),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_CreateReelsAction.startNew),
+              child: Text(discardLabel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(
+                dialogContext,
+              ).pop(_CreateReelsAction.openActive),
+              child: Text(resumeLabel),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (action == null || action == _CreateReelsAction.cancel) {
+      return;
+    }
+    if (action == _CreateReelsAction.openActive) {
+      if (context.mounted) {
+        context.push(targetRoute);
+      }
+      return;
+    }
+
+    if (highlights.isBatchRendering) {
+      await ref.read(highlightsControllerProvider.notifier).cancelBatchRender();
+    }
+    if (highlights.isDetecting) {
+      await ref.read(slmDetectorProvider).cancelActiveDetection();
+    }
+    if (isTrimRunning) {
+      await ref.read(trimRenderControllerProvider.notifier).cancelRender();
+    }
+  }
+
+  await ref.read(ingestControllerProvider.notifier).reset();
+  ref.read(highlightsControllerProvider.notifier).resetForNewVideo();
+  await ref.read(trimRenderControllerProvider.notifier).reset();
+  if (context.mounted) {
+    context.push('/ingest');
   }
 }
 
@@ -300,6 +428,33 @@ class _ActiveJobsSection extends ConsumerWidget {
           progress: highlights.scanProgress,
           isRunning: true,
           actionLabel: 'Open',
+          onTap: () => context.push('/highlights'),
+        ),
+      );
+    } else if (highlights.hasScannedCurrentVideo &&
+        highlights.candidates.isNotEmpty &&
+        ingest.selectedVideo != null) {
+      cards.add(
+        _DashboardJobCard(
+          icon: Icons.check_circle_outline,
+          title: '${highlights.candidates.length} Clips Ready • $videoTitle',
+          subtitle: 'Scan complete. Tap to review clips & export reels.',
+          progress: 1.0,
+          isRunning: false,
+          actionLabel: 'Export Reels',
+          onTap: () => context.push('/highlights'),
+        ),
+      );
+    } else if (highlights.errorMessage != null &&
+        ingest.selectedVideo != null) {
+      cards.add(
+        _DashboardJobCard(
+          icon: Icons.error_outline,
+          title: 'Scan Paused • $videoTitle',
+          subtitle: highlights.errorMessage!,
+          progress: 0.0,
+          isRunning: false,
+          actionLabel: 'Retry',
           onTap: () => context.push('/highlights'),
         ),
       );
@@ -390,19 +545,19 @@ class _DashboardJobCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final studio = StudioThemeColors.of(context);
     final clamped = progress.clamp(0.0, 1.0);
     final pct = (clamped * 100).round();
+    final accent = isRunning ? studio.aiStart : studio.success;
 
     return Card(
-      color: theme.colorScheme.surfaceContainerHigh,
+      color: theme.colorScheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: theme.colorScheme.primary.withValues(alpha: 0.4),
-        ),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: accent.withValues(alpha: 0.35)),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -412,13 +567,16 @@ class _DashboardJobCard extends StatelessWidget {
               Row(
                 children: [
                   if (isRunning)
-                    const SizedBox(
+                    SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: accent,
+                      ),
                     )
                   else
-                    Icon(icon, size: 20, color: theme.colorScheme.secondary),
+                    Icon(icon, size: 20, color: accent),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -430,31 +588,25 @@ class _DashboardJobCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Text(
-                    '$pct%',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
+                  StudioStatusPill(label: '$pct%', color: accent),
                   if (actionLabel != null && onTap != null) ...[
                     const SizedBox(width: 8),
-                    FilledButton.tonal(
+                    StudioPillButton(
                       onPressed: onTap,
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: Text(actionLabel!),
+                      compact: true,
+                      accentColor: accent,
+                      label: actionLabel!,
                     ),
                   ],
                 ],
               ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(minHeight: 7, value: clamped),
+              const SizedBox(height: 10),
+              StudioGradientProgressBar(
+                value: clamped,
+                height: 7,
+                useAiGradient: isRunning,
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 subtitle,
                 maxLines: 2,

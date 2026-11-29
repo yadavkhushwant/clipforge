@@ -115,7 +115,8 @@ class _NativeClipVideoPlayer extends StatefulWidget {
   State<_NativeClipVideoPlayer> createState() => _NativeClipVideoPlayerState();
 }
 
-class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
+class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer>
+    with WidgetsBindingObserver {
   static const _speeds = <double>[1.0, 1.25, 1.5, 2.0];
 
   VideoPlayerController? _controller;
@@ -133,10 +134,42 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
     }
   }
 
+  bool _isRouteVisible() {
+    if (!mounted) {
+      return false;
+    }
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final tickerEnabled = TickerMode.of(context);
+    return isCurrent && tickerEnabled;
+  }
+
+  void _pauseIfPlaying() {
+    final controller = _controller;
+    if (controller != null && _initialized && controller.value.isPlaying) {
+      controller.pause();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initController();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_isRouteVisible()) {
+      _pauseIfPlaying();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _pauseIfPlaying();
+    }
   }
 
   @override
@@ -201,7 +234,10 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
       if (widget.trimStart != null && widget.trimStart! > Duration.zero) {
         await next.seekTo(widget.trimStart!);
       }
-      if (widget.autoPlay) {
+      if (widget.autoPlay &&
+          mounted &&
+          _controller == next &&
+          _isRouteVisible()) {
         await next.play();
       }
 
@@ -233,6 +269,10 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
     }
 
     final val = controller.value;
+    if (val.isPlaying && !_isRouteVisible()) {
+      controller.pause();
+      return;
+    }
     if (val.isPlaying &&
         widget.trimStart != null &&
         widget.trimEnd != null &&
@@ -313,7 +353,7 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
       context: context,
       builder: (dialogContext) => Dialog(
         insetPadding: const EdgeInsets.all(12),
-        backgroundColor: const Color(0xFF0E0D16),
+        backgroundColor: const Color(0xFF111114),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -366,6 +406,7 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _disposeController();
     super.dispose();
   }

@@ -517,7 +517,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     try {
       await ref.read(mediaExporterProvider).saveToGallery(path);
       state = state.copyWith(
-        infoMessage: 'Saved to device gallery (ClipForge album).',
+        infoMessage: 'Saved to device gallery (ClipForge AI album).',
         clearError: true,
       );
     } catch (e) {
@@ -538,8 +538,8 @@ class TrimRenderController extends Notifier<TrimRenderState> {
           .shareVideo(
             path,
             text: channel.isNotEmpty
-                ? 'Clipped from $channel with ClipForge'
-                : 'Created with ClipForge',
+                ? 'Clipped from $channel with ClipForge AI'
+                : 'Created with ClipForge AI',
           );
     } catch (e) {
       state = state.copyWith(errorMessage: 'Could not open share sheet: $e');

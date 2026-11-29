@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/widgets/studio_ui.dart';
 import '../ingest/ingest_controller.dart';
 import '../ingest/media_storage_manager.dart';
 import '../render/trim_render_controller.dart';
@@ -256,6 +257,15 @@ class _StorageManagementSheetBody extends ConsumerWidget {
     WidgetRef ref,
     CachedSourceInfo src,
   ) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete Cached Video?',
+      message:
+          'Remove "${src.title}" (${formatStorageBytes(src.sizeBytes)}) from device cache?',
+    );
+    if (!confirmed) {
+      return;
+    }
     await ref
         .read(mediaStorageManagerProvider)
         .deleteCachedSourceFile(src.path);
@@ -275,6 +285,16 @@ class _StorageManagementSheetBody extends ConsumerWidget {
   }
 
   Future<void> _clearAllSources(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Clear All Cached Videos?',
+      message:
+          'Remove every cached source video from ClipForge AI offline storage?',
+      confirmLabel: 'Clear All',
+    );
+    if (!confirmed) {
+      return;
+    }
     final dir = await ref.read(ingestDirectoryResolverProvider)();
     final count = await ref
         .read(mediaStorageManagerProvider)
@@ -293,6 +313,15 @@ class _StorageManagementSheetBody extends ConsumerWidget {
     WidgetRef ref,
     SavedReelInfo reel,
   ) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete Reel?',
+      message:
+          'Delete "${reel.name}" (${formatStorageBytes(reel.sizeBytes)}) from ClipForge AI app storage?',
+    );
+    if (!confirmed) {
+      return;
+    }
     await ref.read(mediaStorageManagerProvider).deleteSavedReel(reel.path);
     ref.invalidate(savedReelsProvider);
     ref.invalidate(savedProjectsProvider);
@@ -308,26 +337,14 @@ class _StorageManagementSheetBody extends ConsumerWidget {
   }
 
   Future<void> _deleteAllReels(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete All Exported Reels?'),
-        content: const Text(
-          'This removes every rendered reel from ClipForge app storage. Any reels you already saved to your phone gallery will stay there.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Delete All'),
-          ),
-        ],
-      ),
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Delete All Exported Reels?',
+      message:
+          'This removes every rendered reel from ClipForge AI app storage. Any reels you already saved to your phone gallery will stay there.',
+      confirmLabel: 'Delete All',
     );
-    if (confirmed != true) {
+    if (!confirmed) {
       return;
     }
     final dir = await ref.read(ingestDirectoryResolverProvider)();

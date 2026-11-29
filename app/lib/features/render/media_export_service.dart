@@ -19,7 +19,7 @@ class DeviceMediaExporter implements MediaExporter {
         throw Exception('Gallery permission was denied.');
       }
     }
-    await Gal.putVideo(videoPath, album: 'ClipForge');
+    await Gal.putVideo(videoPath, album: 'ClipForge AI');
   }
 
   @override
