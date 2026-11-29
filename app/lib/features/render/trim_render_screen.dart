@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/interfaces/video_renderer.dart';
 import '../../core/providers/app_providers.dart';
 import '../ingest/ingest_controller.dart';
+import '../settings/studio_defaults_sheet.dart';
 import 'clip_video_player.dart';
 import 'trim_render_controller.dart';
 
@@ -42,9 +44,10 @@ class TrimRenderScreen extends ConsumerWidget {
         state.status == TrimRenderStatus.rendering ||
         state.status == TrimRenderStatus.reservingQuota;
     final isRendering = isBusy;
+    final currentLenSec = state.clipDuration.inSeconds;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Trim & Render 9:16')),
+      appBar: AppBar(title: const Text('Trim & Render Studio')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -58,18 +61,37 @@ class TrimRenderScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Source Trim Preview',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.play_circle_outline,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Source Trim Preview',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '${currentLenSec}s clip',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       ClipVideoPlayer(
                         filePath: ingest.downloadedFilePath,
                         trimStart: state.trimStart,
                         trimEnd: state.trimEnd,
-                        maxHeight: 210,
+                        maxHeight: 220,
                         onDurationResolved: controller.updateVideoDuration,
                       ),
                     ],
@@ -159,9 +181,39 @@ class TrimRenderScreen extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          'Quick Length:',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        for (final sec in const [15, 20, 30, 45, 60])
+                          ChoiceChip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: Text('${sec}s'),
+                            selected: currentLenSec == sec,
+                            onSelected: isRendering
+                                ? null
+                                : (_) => controller.setDurationPreset(sec),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 12),
+            StudioDefaultsSummaryCard(
+              title: 'Studio Defaults',
+              onChanged: controller.syncStudioDefaults,
             ),
             const SizedBox(height: 12),
             Card(
@@ -170,19 +222,97 @@ class TrimRenderScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Burned-in Captions Preview (ASS Word Highlight)',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'Burned-in Captions',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                      subtitle: const Text(
+                        'Channel credit overlay stays enabled in all tiers.',
+                      ),
+                      value: state.captionsEnabled,
+                      onChanged: isRendering
+                          ? null
+                          : controller.setCaptionsEnabled,
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      previewCaptions.isNotEmpty
-                          ? previewCaptions
-                          : 'No captions inside the selected trim range.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    if (state.captionsEnabled) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final preset
+                              in const <({CaptionStyle style, String label})>[
+                                (
+                                  style: CaptionStyle.classicBold,
+                                  label: 'Classic Bold',
+                                ),
+                                (
+                                  style: CaptionStyle.boxedPill,
+                                  label: 'Boxed Pill',
+                                ),
+                                (
+                                  style: CaptionStyle.minimalClean,
+                                  label: 'Minimal Clean',
+                                ),
+                                (
+                                  style: CaptionStyle.centeredPop,
+                                  label: 'Center Pop',
+                                ),
+                              ])
+                            ChoiceChip(
+                              label: Text(preset.label),
+                              selected: state.captionStyle == preset.style,
+                              onSelected: isRendering
+                                  ? null
+                                  : (_) => controller.setCaptionStyle(
+                                      preset.style,
+                                    ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: state.captionStyle == CaptionStyle.boxedPill
+                              ? Colors.black87
+                              : theme.colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          previewCaptions.isNotEmpty
+                              ? previewCaptions
+                              : 'No captions inside the selected trim range.',
+                          textAlign:
+                              state.captionStyle == CaptionStyle.centeredPop
+                              ? TextAlign.center
+                              : TextAlign.start,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: state.captionStyle == CaptionStyle.boxedPill
+                                ? Colors.amberAccent
+                                : null,
+                            fontWeight:
+                                state.captionStyle == CaptionStyle.minimalClean
+                                ? FontWeight.normal
+                                : FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ] else
+                      Text(
+                        'Captions disabled for this export (source credit stays burned in).',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -255,6 +385,7 @@ class TrimRenderScreen extends ConsumerWidget {
                 state.outputPath != null) ...[
               const SizedBox(height: 16),
               Card(
+                color: theme.colorScheme.surfaceContainerLow,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(
@@ -264,6 +395,13 @@ class TrimRenderScreen extends ConsumerWidget {
                         'Rendered 9:16 Reel Preview',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Preview the finished reel before saving to gallery or sharing.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                       const SizedBox(height: 8),

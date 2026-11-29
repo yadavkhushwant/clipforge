@@ -43,8 +43,7 @@ class _FakeYouTubeNoop implements YouTubeSource {
   Future<List<SourceVideoMetadata>> searchVideos(
     String query, {
     bool creativeCommonsOnly = false,
-  }) async =>
-      const [];
+  }) async => const [];
 
   @override
   Future<SourceVideoMetadata> fetchMetadata(String urlOrId) =>
@@ -58,11 +57,16 @@ class _FakeYouTubeNoop implements YouTubeSource {
   Future<CaptionTrack> fetchCaptions({
     required String videoId,
     required CaptionTrackInfo track,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<String?> resolvePreviewUrl(String videoId) async => null;
+
+  @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async => const [];
 
   @override
   Stream<DownloadProgress> downloadVideoStream({
@@ -70,8 +74,7 @@ class _FakeYouTubeNoop implements YouTubeSource {
     required String destinationPath,
     int maxHeight = 720,
     IngestCancelToken? cancelToken,
-  }) =>
-      const Stream.empty();
+  }) => const Stream.empty();
 }
 
 void main() {
@@ -349,9 +352,9 @@ void main() {
 class _FixedUserPrefsNotifier extends UserPreferencesNotifier {
   @override
   Future<UserPreferences> build() async => const UserPreferences(
-        rightsConfirmed: true,
-        creativeCommonsOnlyDefault: false,
-      );
+    rightsConfirmed: true,
+    creativeCommonsOnlyDefault: false,
+  );
 }
 
 class _FixedRemoteConfigNotifier extends RemoteConfigNotifier {

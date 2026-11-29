@@ -20,8 +20,7 @@ class _PreviewYouTubeSource implements YouTubeSource {
   Future<List<SourceVideoMetadata>> searchVideos(
     String query, {
     bool creativeCommonsOnly = false,
-  }) async =>
-      const [];
+  }) async => const [];
 
   @override
   Future<SourceVideoMetadata> fetchMetadata(String urlOrId) async =>
@@ -42,12 +41,17 @@ class _PreviewYouTubeSource implements YouTubeSource {
   Future<CaptionTrack> fetchCaptions({
     required String videoId,
     required CaptionTrackInfo track,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<String?> resolvePreviewUrl(String videoId) async =>
       'https://example.com/preview/$videoId.mp4';
+
+  @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async => const [];
 
   @override
   Stream<DownloadProgress> downloadVideoStream({
@@ -55,8 +59,7 @@ class _PreviewYouTubeSource implements YouTubeSource {
     required String destinationPath,
     int maxHeight = 720,
     IngestCancelToken? cancelToken,
-  }) =>
-      const Stream.empty();
+  }) => const Stream.empty();
 }
 
 class _FakeStorageWithReels implements MediaStorageManager {
@@ -68,8 +71,7 @@ class _FakeStorageWithReels implements MediaStorageManager {
   Future<CachedSourceInfo?> findCachedSource({
     required String mediaDir,
     required String videoId,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> deleteSourceFiles({
@@ -78,8 +80,9 @@ class _FakeStorageWithReels implements MediaStorageManager {
   }) async {}
 
   @override
-  Future<List<SavedReelInfo>> listSavedReels({required String mediaDir}) async =>
-      reels;
+  Future<List<SavedReelInfo>> listSavedReels({
+    required String mediaDir,
+  }) async => reels;
 
   @override
   Future<void> deleteSavedReel(String path) async {}
@@ -90,8 +93,7 @@ class _FakeStorageWithReels implements MediaStorageManager {
     String? keepVideoId,
     int maxCachedSources = 2,
     Duration maxAge = const Duration(hours: 24),
-  }) async =>
-      0;
+  }) async => 0;
 }
 
 class _FakeRendererQuick implements VideoRenderer {
@@ -112,9 +114,9 @@ class _FakeRendererQuick implements VideoRenderer {
 class _FixedPrefs extends UserPreferencesNotifier {
   @override
   Future<UserPreferences> build() async => const UserPreferences(
-        rightsConfirmed: true,
-        creativeCommonsOnlyDefault: false,
-      );
+    rightsConfirmed: true,
+    creativeCommonsOnlyDefault: false,
+  );
 }
 
 void main() {
@@ -145,8 +147,7 @@ void main() {
                 maxHeight = 220,
                 autoPlay = false,
                 onDurationResolved,
-              }) =>
-                  Text('MOCK_PLAYER net=$networkUrl file=$filePath'),
+              }) => Text('MOCK_PLAYER net=$networkUrl file=$filePath'),
             ),
           ],
           child: const MaterialApp(home: IngestScreen()),
@@ -197,10 +198,9 @@ void main() {
               maxHeight = 220,
               autoPlay = false,
               onDurationResolved,
-            }) =>
-                Text(
-                  'TRIM_PLAYER file=$filePath start=${trimStart?.inSeconds} end=${trimEnd?.inSeconds}',
-                ),
+            }) => Text(
+              'TRIM_PLAYER file=$filePath start=${trimStart?.inSeconds} end=${trimEnd?.inSeconds}',
+            ),
           ),
         ],
       );
@@ -215,7 +215,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // Seed local video state after initial async provider resolution.
-      container.read(ingestControllerProvider.notifier).state = const IngestState(
+      container
+          .read(ingestControllerProvider.notifier)
+          .state = const IngestState(
         selectedVideo: SourceVideoMetadata(
           videoId: 'local_1',
           title: 'Local MP4',
@@ -272,8 +274,9 @@ void main() {
                 maxHeight = 220,
                 autoPlay = false,
                 onDurationResolved,
-              }) =>
-                  Text('REEL_PLAYER file=$filePath ratio=${targetAspectRatio?.toStringAsFixed(2)}'),
+              }) => Text(
+                'REEL_PLAYER file=$filePath ratio=${targetAspectRatio?.toStringAsFixed(2)}',
+              ),
             ),
           ],
           child: const MaterialApp(home: HomeScreen()),

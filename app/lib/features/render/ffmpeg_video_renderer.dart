@@ -40,10 +40,15 @@ class FfmpegVideoRenderer implements VideoRenderer {
         'FFmpeg',
         'Filter capabilities: gblur=$hasGblur ass=$hasAss',
       );
-      _detectedBlurMode =
-          hasGblur ? BlurFilterMode.gblur : BlurFilterMode.scaleDownUp;
+      _detectedBlurMode = hasGblur
+          ? BlurFilterMode.gblur
+          : BlurFilterMode.scaleDownUp;
     } catch (e) {
-      AppLogger.warn('FFmpeg', 'Filter probe failed; using scaleDownUp blur', e);
+      AppLogger.warn(
+        'FFmpeg',
+        'Filter probe failed; using scaleDownUp blur',
+        e,
+      );
       _detectedBlurMode = BlurFilterMode.scaleDownUp;
     }
     return _detectedBlurMode!;
@@ -61,7 +66,11 @@ class FfmpegVideoRenderer implements VideoRenderer {
       _fontsInitialized = true;
       AppLogger.info('FFmpeg', 'Registered Android system font directories.');
     } catch (e) {
-      AppLogger.warn('FFmpeg', 'Failed to register Android font directories', e);
+      AppLogger.warn(
+        'FFmpeg',
+        'Failed to register Android font directories',
+        e,
+      );
     }
   }
 
@@ -108,6 +117,8 @@ class FfmpegVideoRenderer implements VideoRenderer {
       clipEnd: request.end,
       captions: request.captions,
       channelName: request.channelName,
+      captionsEnabled: request.captionsEnabled,
+      captionStyle: request.captionStyle,
       playResX: dims.width,
       playResY: dims.height,
     );
@@ -252,7 +263,10 @@ class FfmpegVideoRenderer implements VideoRenderer {
         technicalDetail: lastFailure,
       );
     } finally {
-      await _cleanupScratchFiles(assPath: assPath, partOutputPath: partOutputPath);
+      await _cleanupScratchFiles(
+        assPath: assPath,
+        partOutputPath: partOutputPath,
+      );
     }
   }
 

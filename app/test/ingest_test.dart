@@ -86,6 +86,12 @@ class FakeYouTubeSource implements YouTubeSource {
   Future<String?> resolvePreviewUrl(String videoId) async => null;
 
   @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async => const [];
+
+  @override
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,
@@ -118,30 +124,41 @@ class FakeYouTubeSource implements YouTubeSource {
 class _DirectHttpOverrides extends HttpOverrides {}
 
 void main() {
-  test('extractYouTubeVideoId parses common URL formats and rejects invalid', () {
-    expect(
-      extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
-      'dQw4w9WgXcQ',
-    );
-    expect(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?t=12'), 'dQw4w9WgXcQ');
-    expect(
-      extractYouTubeVideoId('https://youtube.com/shorts/dQw4w9WgXcQ'),
-      'dQw4w9WgXcQ',
-    );
-    expect(extractYouTubeVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
-    expect(extractYouTubeVideoId('https://example.com/not-youtube'), isNull);
-  });
+  test(
+    'extractYouTubeVideoId parses common URL formats and rejects invalid',
+    () {
+      expect(
+        extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+        'dQw4w9WgXcQ',
+      );
+      expect(
+        extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?t=12'),
+        'dQw4w9WgXcQ',
+      );
+      expect(
+        extractYouTubeVideoId('https://youtube.com/shorts/dQw4w9WgXcQ'),
+        'dQw4w9WgXcQ',
+      );
+      expect(extractYouTubeVideoId('dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+      expect(extractYouTubeVideoId('https://example.com/not-youtube'), isNull);
+    },
+  );
 
   test('detectLicenseFromWatchHtml identifies CC vs Standard vs Unknown', () {
     expect(
-      detectLicenseFromWatchHtml('...Creative Commons Attribution license (reuse allowed)...'),
+      detectLicenseFromWatchHtml(
+        '...Creative Commons Attribution license (reuse allowed)...',
+      ),
       VideoLicense.creativeCommons,
     );
     expect(
       detectLicenseFromWatchHtml('...Standard YouTube License...'),
       VideoLicense.standard,
     );
-    expect(detectLicenseFromWatchHtml('no license metadata'), VideoLicense.unknown);
+    expect(
+      detectLicenseFromWatchHtml('no license metadata'),
+      VideoLicense.unknown,
+    );
   });
 
   test('parseSubtitleText parses VTT/SRT and interpolates word timings', () {
@@ -157,134 +174,149 @@ Second line here
     final cues = parseSubtitleText(vtt);
     expect(cues, hasLength(2));
     expect(cues.first.text, 'Wait for this moment');
-    expect(cues.first.words.map((w) => w.text), ['Wait', 'for', 'this', 'moment']);
+    expect(cues.first.words.map((w) => w.text), [
+      'Wait',
+      'for',
+      'this',
+      'moment',
+    ]);
     expect(cues.first.words.first.start, const Duration(seconds: 1));
     expect(cues.first.words.last.end, const Duration(seconds: 4));
   });
 
-  test('ResumableDownloader resumes from existing .part file via Range', () async {
-    final payload = List<int>.generate(2048, (i) => i % 251);
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
+  test(
+    'ResumableDownloader resumes from existing .part file via Range',
+    () async {
+      final payload = List<int>.generate(2048, (i) => i % 251);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
 
-    String? receivedRangeHeader;
-    server.listen((req) async {
-      receivedRangeHeader = req.headers.value(HttpHeaders.rangeHeader);
-      if (receivedRangeHeader != null && receivedRangeHeader!.startsWith('bytes=')) {
-        final start = int.parse(
-          receivedRangeHeader!.replaceFirst('bytes=', '').split('-').first,
-        );
-        final slice = payload.sublist(start);
-        req.response.statusCode = HttpStatus.partialContent;
-        req.response.headers.set(
-          HttpHeaders.contentRangeHeader,
-          'bytes $start-${payload.length - 1}/${payload.length}',
-        );
-        req.response.contentLength = slice.length;
-        req.response.add(slice);
-      } else {
-        req.response.statusCode = HttpStatus.ok;
-        req.response.contentLength = payload.length;
-        req.response.add(payload);
-      }
-      await req.response.close();
-    });
+      String? receivedRangeHeader;
+      server.listen((req) async {
+        receivedRangeHeader = req.headers.value(HttpHeaders.rangeHeader);
+        if (receivedRangeHeader != null &&
+            receivedRangeHeader!.startsWith('bytes=')) {
+          final start = int.parse(
+            receivedRangeHeader!.replaceFirst('bytes=', '').split('-').first,
+          );
+          final slice = payload.sublist(start);
+          req.response.statusCode = HttpStatus.partialContent;
+          req.response.headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-${payload.length - 1}/${payload.length}',
+          );
+          req.response.contentLength = slice.length;
+          req.response.add(slice);
+        } else {
+          req.response.statusCode = HttpStatus.ok;
+          req.response.contentLength = payload.length;
+          req.response.add(payload);
+        }
+        await req.response.close();
+      });
 
-    final tempDir = await Directory.systemTemp.createTemp('clipforge_dl_test_');
-    addTearDown(() => tempDir.delete(recursive: true));
+      final tempDir = await Directory.systemTemp.createTemp(
+        'clipforge_dl_test_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
 
-    final destPath = '${tempDir.path}/sample.mp4';
-    await File('$destPath.part').writeAsBytes(payload.sublist(0, 700));
+      final destPath = '${tempDir.path}/sample.mp4';
+      await File('$destPath.part').writeAsBytes(payload.sublist(0, 700));
 
-    final downloader = ResumableDownloader(
-      httpClient: HttpOverrides.runWithHttpOverrides(
-        HttpClient.new,
-        _DirectHttpOverrides(),
-      ),
-    );
-    final events = await downloader
-        .download(
-          url: Uri.parse('http://127.0.0.1:${server.port}/video.mp4'),
-          destinationPath: destPath,
-        )
-        .toList();
+      final downloader = ResumableDownloader(
+        httpClient: HttpOverrides.runWithHttpOverrides(
+          HttpClient.new,
+          _DirectHttpOverrides(),
+        ),
+      );
+      final events = await downloader
+          .download(
+            url: Uri.parse('http://127.0.0.1:${server.port}/video.mp4'),
+            destinationPath: destPath,
+          )
+          .toList();
 
-    expect(receivedRangeHeader, 'bytes=700-');
-    expect(events.last.isComplete, isTrue);
-    expect(events.last.resumedFromBytes, 700);
-    expect(await File(destPath).readAsBytes(), payload);
-    expect(await File('$destPath.part').exists(), isFalse);
-  });
+      expect(receivedRangeHeader, 'bytes=700-');
+      expect(events.last.isComplete, isTrue);
+      expect(events.last.resumedFromBytes, 700);
+      expect(await File(destPath).readAsBytes(), payload);
+      expect(await File('$destPath.part').exists(), isFalse);
+    },
+  );
 
-  testWidgets('IngestScreen handles search, failure message, and pause/resume', (
-    tester,
-  ) async {
-    final fakeSource = FakeYouTubeSource();
+  testWidgets(
+    'IngestScreen handles search, failure message, and pause/resume',
+    (tester) async {
+      final fakeSource = FakeYouTubeSource();
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          youtubeSourceProvider.overrideWithValue(fakeSource),
-          ingestDirectoryResolverProvider.overrideWithValue(
-            () async => '/tmp/clipforge_media',
-          ),
-          authUserProvider.overrideWithValue(const AsyncData(null)),
-          entitlementProvider.overrideWithBuild((_, _) async => null),
-        ],
-        child: const MaterialApp(home: IngestScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            youtubeSourceProvider.overrideWithValue(fakeSource),
+            ingestDirectoryResolverProvider.overrideWithValue(
+              () async => '/tmp/clipforge_media',
+            ),
+            authUserProvider.overrideWithValue(const AsyncData(null)),
+            entitlementProvider.overrideWithBuild((_, _) async => null),
+          ],
+          child: const MaterialApp(home: IngestScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    // Toggle Creative Commons filter and search by keyword
-    await tester.tap(find.text('Creative Commons only'));
-    await tester.pump();
+      // Toggle Creative Commons filter and search by keyword
+      await tester.tap(find.text('Creative Commons only'));
+      await tester.pump();
 
-    await tester.enterText(find.byType(TextField), 'flutter coding');
-    await tester.tap(find.byIcon(Icons.search));
-    await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'flutter coding');
+      await tester.tap(find.byIcon(Icons.search));
+      await tester.pumpAndSettle();
 
-    expect(fakeSource.lastCreativeCommonsFilter, isTrue);
-    expect(find.text('Creative Coding Talk'), findsOneWidget);
+      expect(fakeSource.lastCreativeCommonsFilter, isTrue);
+      expect(find.text('Creative Coding Talk'), findsOneWidget);
 
-    // Select video from search results
-    await tester.tap(find.text('Creative Coding Talk'));
-    await tester.pumpAndSettle();
+      // Select video from search results
+      await tester.tap(find.text('Creative Coding Talk'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Credit: OpenSourceChannel'), findsOneWidget);
-    expect(find.text('Creative Commons'), findsOneWidget);
-    expect(find.text('1 caption cues'), findsOneWidget);
+      expect(find.text('Credit: OpenSourceChannel'), findsOneWidget);
+      expect(find.text('Creative Commons'), findsOneWidget);
+      expect(find.text('1 caption cues'), findsOneWidget);
 
-    // Pause on first download, then resume to complete
-    fakeSource.pauseMidwayOnFirstDownload = true;
-    final downloadBtn = find.text('Download on Device');
-    await tester.ensureVisible(downloadBtn);
-    await tester.tap(downloadBtn);
-    await tester.pumpAndSettle();
+      // Pause on first download, then resume to complete
+      fakeSource.pauseMidwayOnFirstDownload = true;
+      final downloadBtn = find.text('Download on Device');
+      await tester.ensureVisible(downloadBtn);
+      await tester.tap(downloadBtn);
+      await tester.pumpAndSettle();
 
-    final resumeBtn = find.text('Resume Download');
-    expect(resumeBtn, findsOneWidget);
+      final resumeBtn = find.text('Resume Download');
+      expect(resumeBtn, findsOneWidget);
 
-    await tester.ensureVisible(resumeBtn);
-    await tester.tap(resumeBtn);
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(resumeBtn);
+      await tester.tap(resumeBtn);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
 
-    expect(
-      find.text('Downloaded: /tmp/clipforge_media/dQw4w9WgXcQ.mp4'),
-      findsOneWidget,
-    );
+      expect(
+        find.text('Downloaded: /tmp/clipforge_media/dQw4w9WgXcQ.mp4'),
+        findsOneWidget,
+      );
 
-    // Extractor failure surfaces clear user message
-    fakeSource.nextFailure = const IngestFailure(
-      kind: IngestFailureKind.extractorBroken,
-      userMessage: 'Unable to extract this video right now.',
-    );
-    await tester.ensureVisible(find.byIcon(Icons.search));
-    await tester.enterText(find.byType(TextField), 'dQw4w9WgXcQ');
-    await tester.tap(find.byIcon(Icons.search));
-    await tester.pumpAndSettle();
+      // Extractor failure surfaces clear user message
+      fakeSource.nextFailure = const IngestFailure(
+        kind: IngestFailureKind.extractorBroken,
+        userMessage: 'Unable to extract this video right now.',
+      );
+      await tester.ensureVisible(find.byIcon(Icons.search));
+      await tester.enterText(find.byType(TextField), 'dQw4w9WgXcQ');
+      await tester.tap(find.byIcon(Icons.search));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Unable to extract this video right now.'), findsOneWidget);
-  });
+      expect(
+        find.text('Unable to extract this video right now.'),
+        findsOneWidget,
+      );
+    },
+  );
 }

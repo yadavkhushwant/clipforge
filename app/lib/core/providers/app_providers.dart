@@ -117,6 +117,35 @@ class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
         .read(offlineCacheRepositoryProvider)
         .savePreferences(user.id, updated);
   }
+
+  Future<void> updateStudioDefaults({
+    String? selectedSlmModelId,
+    String? defaultHighlightMode,
+    int? defaultClipLengthSeconds,
+    bool updateClipLength = false,
+    bool? defaultCaptionsEnabled,
+    String? defaultCaptionStyle,
+  }) async {
+    final user = ref.read(authRepositoryProvider).currentUser;
+    final current = state.value ?? const UserPreferences();
+    final updated = current.copyWith(
+      selectedSlmModelId: selectedSlmModelId ?? current.selectedSlmModelId,
+      defaultHighlightMode:
+          defaultHighlightMode ?? current.defaultHighlightMode,
+      defaultClipLengthSeconds: updateClipLength
+          ? defaultClipLengthSeconds
+          : current.defaultClipLengthSeconds,
+      defaultCaptionsEnabled:
+          defaultCaptionsEnabled ?? current.defaultCaptionsEnabled,
+      defaultCaptionStyle: defaultCaptionStyle ?? current.defaultCaptionStyle,
+    );
+    state = AsyncData(updated);
+    if (user != null) {
+      await ref
+          .read(offlineCacheRepositoryProvider)
+          .savePreferences(user.id, updated);
+    }
+  }
 }
 
 final userPreferencesProvider =
@@ -124,7 +153,8 @@ final userPreferencesProvider =
       UserPreferencesNotifier.new,
     );
 
-class RemoteConfigNotifier extends AsyncNotifier<CachedResult<RemoteConfigDto>?> {
+class RemoteConfigNotifier
+    extends AsyncNotifier<CachedResult<RemoteConfigDto>?> {
   @override
   Future<CachedResult<RemoteConfigDto>?> build() async {
     final user = await ref.watch(authUserProvider.future);

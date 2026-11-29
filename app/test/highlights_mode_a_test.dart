@@ -42,9 +42,13 @@ Uint8List _buildPcm16Wav({
   var sampleIndex = 0;
   for (final amp in secondAmplitudes) {
     for (var s = 0; s < sampleRate; s++) {
-      final val =
-          (math.sin(2 * math.pi * 440 * s / sampleRate) * amp * 32767).round();
-      buffer.setInt16(44 + sampleIndex * 2, val.clamp(-32768, 32767), Endian.little);
+      final val = (math.sin(2 * math.pi * 440 * s / sampleRate) * amp * 32767)
+          .round();
+      buffer.setInt16(
+        44 + sampleIndex * 2,
+        val.clamp(-32768, 32767),
+        Endian.little,
+      );
       sampleIndex++;
     }
   }
@@ -99,44 +103,47 @@ void main() {
     expect(hookRes.hooks, isNotEmpty);
   });
 
-  test('SentenceBoundarySnapper snaps to sentence ends within duration bounds', () {
-    const cues = [
-      CaptionCue(
-        start: Duration(seconds: 0),
-        end: Duration(seconds: 8),
-        text: 'Intro filler before the point.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 9),
-        end: Duration(seconds: 16),
-        text: "Here's why most apps fail fast.",
-      ),
-      CaptionCue(
-        start: Duration(seconds: 16),
-        end: Duration(seconds: 25),
-        text: 'They never measure latency on real devices.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 26),
-        end: Duration(seconds: 34),
-        text: 'And that is the secret!',
-      ),
-    ];
+  test(
+    'SentenceBoundarySnapper snaps to sentence ends within duration bounds',
+    () {
+      const cues = [
+        CaptionCue(
+          start: Duration(seconds: 0),
+          end: Duration(seconds: 8),
+          text: 'Intro filler before the point.',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 9),
+          end: Duration(seconds: 16),
+          text: "Here's why most apps fail fast.",
+        ),
+        CaptionCue(
+          start: Duration(seconds: 16),
+          end: Duration(seconds: 25),
+          text: 'They never measure latency on real devices.',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 26),
+          end: Duration(seconds: 34),
+          text: 'And that is the secret!',
+        ),
+      ];
 
-    const snapper = SentenceBoundarySnapper();
-    final snapped = snapper.snap(
-      rawStart: const Duration(seconds: 10),
-      rawEnd: const Duration(seconds: 27),
-      cues: cues,
-      videoDuration: const Duration(seconds: 40),
-      minDuration: const Duration(seconds: 15),
-      maxDuration: const Duration(seconds: 30),
-      snapTolerance: const Duration(seconds: 3),
-    );
+      const snapper = SentenceBoundarySnapper();
+      final snapped = snapper.snap(
+        rawStart: const Duration(seconds: 10),
+        rawEnd: const Duration(seconds: 27),
+        cues: cues,
+        videoDuration: const Duration(seconds: 40),
+        minDuration: const Duration(seconds: 15),
+        maxDuration: const Duration(seconds: 30),
+        snapTolerance: const Duration(seconds: 3),
+      );
 
-    expect(snapped.start, const Duration(seconds: 9));
-    expect(snapped.end, const Duration(seconds: 25));
-  });
+      expect(snapped.start, const Duration(seconds: 9));
+      expect(snapped.end, const Duration(seconds: 25));
+    },
+  );
 
   test('NonMaxSuppression keeps highest scoring non-overlapping windows', () {
     const nms = NonMaxSuppression();
@@ -167,88 +174,92 @@ void main() {
     expect(kept[1].start, const Duration(seconds: 50));
   });
 
-  test('AlgorithmicHighlightDetector detects fixture highlights in isolate', () async {
-    // 2-minute fixture transcript with two distinct hook/energy peaks around 25-45s and 80-100s
-    const cues = [
-      CaptionCue(
-        start: Duration(seconds: 0),
-        end: Duration(seconds: 12),
-        text: 'Welcome back everyone, today we are setting up the desk.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 12),
-        end: Duration(seconds: 24),
-        text: 'Let me check the camera angle and lighting for a moment.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 25),
-        end: Duration(seconds: 33),
-        text: 'Stop doing this 1 biggest mistake when editing vertical reels!',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 33),
-        end: Duration(seconds: 43),
-        text: "Here's why nobody tells you the secret behind pacing.",
-      ),
-      CaptionCue(
-        start: Duration(seconds: 44),
-        end: Duration(seconds: 78),
-        text: 'Now let us scroll through a few folder settings slowly.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 80),
-        end: Duration(seconds: 89),
-        text: 'Watch what happens when you fix this shocking audio trick?',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 89),
-        end: Duration(seconds: 99),
-        text: 'This proven hack boosts retention instantly.',
-      ),
-      CaptionCue(
-        start: Duration(seconds: 100),
-        end: Duration(seconds: 120),
-        text: 'Thanks for watching, see you next week.',
-      ),
-    ];
-
-    final audioBins = List<double>.filled(120, 0.15);
-    for (var i = 25; i <= 43; i++) {
-      audioBins[i] = 0.92;
-    }
-    for (var i = 80; i <= 99; i++) {
-      audioBins[i] = 0.88;
-    }
-
-    final sceneBins = List<double>.filled(120, 0.10);
-    sceneBins[26] = 0.95;
-    sceneBins[34] = 0.85;
-    sceneBins[81] = 0.90;
-
-    const detector = AlgorithmicHighlightDetector();
-    final results = await detector.detect(
-      HighlightDetectionInput(
-        videoId: 'fixture-vid',
-        transcriptText: cues.map((c) => c.text).join(' '),
-        videoDuration: const Duration(seconds: 120),
-        captions: cues,
-        audioRmsTimeline: audioBins,
-        sceneChangeTimeline: sceneBins,
-        config: const HighlightDetectionConfig(
-          minClipDuration: Duration(seconds: 15),
-          maxClipDuration: Duration(seconds: 25),
-          maxClips: 2,
+  test(
+    'AlgorithmicHighlightDetector detects fixture highlights in isolate',
+    () async {
+      // 2-minute fixture transcript with two distinct hook/energy peaks around 25-45s and 80-100s
+      const cues = [
+        CaptionCue(
+          start: Duration(seconds: 0),
+          end: Duration(seconds: 12),
+          text: 'Welcome back everyone, today we are setting up the desk.',
         ),
-      ),
-    );
+        CaptionCue(
+          start: Duration(seconds: 12),
+          end: Duration(seconds: 24),
+          text: 'Let me check the camera angle and lighting for a moment.',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 25),
+          end: Duration(seconds: 33),
+          text:
+              'Stop doing this 1 biggest mistake when editing vertical reels!',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 33),
+          end: Duration(seconds: 43),
+          text: "Here's why nobody tells you the secret behind pacing.",
+        ),
+        CaptionCue(
+          start: Duration(seconds: 44),
+          end: Duration(seconds: 78),
+          text: 'Now let us scroll through a few folder settings slowly.',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 80),
+          end: Duration(seconds: 89),
+          text: 'Watch what happens when you fix this shocking audio trick?',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 89),
+          end: Duration(seconds: 99),
+          text: 'This proven hack boosts retention instantly.',
+        ),
+        CaptionCue(
+          start: Duration(seconds: 100),
+          end: Duration(seconds: 120),
+          text: 'Thanks for watching, see you next week.',
+        ),
+      ];
 
-    expect(results, hasLength(2));
-    expect(results.first.mode, HighlightMode.algorithmic);
-    expect(results.first.score, greaterThan(0.5));
+      final audioBins = List<double>.filled(120, 0.15);
+      for (var i = 25; i <= 43; i++) {
+        audioBins[i] = 0.92;
+      }
+      for (var i = 80; i <= 99; i++) {
+        audioBins[i] = 0.88;
+      }
 
-    // Both peaks (~25-44s and ~80-100s) should be selected without overlap
-    final starts = results.map((r) => r.start.inSeconds).toList()..sort();
-    expect(starts[0], inInclusiveRange(20, 30));
-    expect(starts[1], inInclusiveRange(75, 85));
-  });
+      final sceneBins = List<double>.filled(120, 0.10);
+      sceneBins[26] = 0.95;
+      sceneBins[34] = 0.85;
+      sceneBins[81] = 0.90;
+
+      const detector = AlgorithmicHighlightDetector();
+      final results = await detector.detect(
+        HighlightDetectionInput(
+          videoId: 'fixture-vid',
+          transcriptText: cues.map((c) => c.text).join(' '),
+          videoDuration: const Duration(seconds: 120),
+          captions: cues,
+          audioRmsTimeline: audioBins,
+          sceneChangeTimeline: sceneBins,
+          config: const HighlightDetectionConfig(
+            minClipDuration: Duration(seconds: 15),
+            maxClipDuration: Duration(seconds: 25),
+            maxClips: 2,
+          ),
+        ),
+      );
+
+      expect(results, hasLength(2));
+      expect(results.first.mode, HighlightMode.algorithmic);
+      expect(results.first.score, greaterThan(0.5));
+
+      // Both peaks (~25-44s and ~80-100s) should be selected without overlap
+      final starts = results.map((r) => r.start.inSeconds).toList()..sort();
+      expect(starts[0], inInclusiveRange(20, 30));
+      expect(starts[1], inInclusiveRange(75, 85));
+    },
+  );
 }

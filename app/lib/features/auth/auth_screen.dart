@@ -84,10 +84,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     });
 
     try {
-      await ref.read(authRepositoryProvider).verifyEmailOtp(
-            email: email,
-            token: _otpController.text,
-          );
+      await ref
+          .read(authRepositoryProvider)
+          .verifyEmailOtp(email: email, token: _otpController.text);
     } on AuthFailure catch (e) {
       if (mounted) {
         setState(() => _errorMessage = e.message);
@@ -271,12 +270,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     const SizedBox(height: 20),
                     if (isOtpStep) ...[
                       FilledButton(
-                        onPressed: _isSubmitting ? null : _submitOtpVerification,
+                        onPressed: _isSubmitting
+                            ? null
+                            : _submitOtpVerification,
                         child: _isSubmitting
                             ? const SizedBox(
                                 height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Text('Verify & Continue'),
                       ),
@@ -303,7 +306,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             ? const SizedBox(
                                 height: 20,
                                 width: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : Text(_isSignUp ? 'Create Account' : 'Sign In'),
                       ),

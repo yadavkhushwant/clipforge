@@ -7,6 +7,7 @@ import 'hook_word_scorer.dart';
 import 'non_max_suppression.dart';
 import 'scene_detector.dart';
 import 'sentence_boundary_snapper.dart';
+import 'timed_comment_analyzer.dart';
 
 /// Scans sliding windows over multi-modal signals, snaps bounds, and runs NMS.
 class SlidingWindowScorer {
@@ -14,6 +15,7 @@ class SlidingWindowScorer {
     this.audioAnalyzer = const AudioAnalyzer(),
     this.sceneDetector = const SceneDetector(),
     this.hookScorer = const HookWordScorer(),
+    this.timedCommentAnalyzer = const TimedCommentAnalyzer(),
     this.snapper = const SentenceBoundarySnapper(),
     this.nms = const NonMaxSuppression(),
   });
@@ -21,6 +23,7 @@ class SlidingWindowScorer {
   final AudioAnalyzer audioAnalyzer;
   final SceneDetector sceneDetector;
   final HookWordScorer hookScorer;
+  final TimedCommentAnalyzer timedCommentAnalyzer;
   final SentenceBoundarySnapper snapper;
   final NonMaxSuppression nms;
 
@@ -43,10 +46,21 @@ class SlidingWindowScorer {
       input.sceneChangeTimeline,
       binDuration: input.sceneBinDuration,
     );
+    final commentTimeline = timedCommentAnalyzer.analyze(
+      comments: input.timedComments,
+      videoDuration: total,
+    );
 
-    final effectiveMin = total < cfg.minClipDuration ? total : cfg.minClipDuration;
-    final effectiveMax = total < cfg.maxClipDuration ? total : cfg.maxClipDuration;
-    final candidateDurations = _buildTargetDurations(effectiveMin, effectiveMax);
+    final effectiveMin = total < cfg.minClipDuration
+        ? total
+        : cfg.minClipDuration;
+    final effectiveMax = total < cfg.maxClipDuration
+        ? total
+        : cfg.maxClipDuration;
+    final candidateDurations = _buildTargetDurations(
+      effectiveMin,
+      effectiveMax,
+    );
     final step = cfg.windowStep > Duration.zero
         ? cfg.windowStep
         : const Duration(seconds: 5);
@@ -54,9 +68,7 @@ class SlidingWindowScorer {
     final rawCandidates = <HighlightCandidate>[];
 
     for (final winDur in candidateDurations) {
-      for (var start = Duration.zero;
-          start + winDur <= total;
-          start += step) {
+      for (var start = Duration.zero; start + winDur <= total; start += step) {
         final rawEnd = start + winDur;
         final scored = _scoreWindow(
           start: start,
@@ -64,6 +76,7 @@ class SlidingWindowScorer {
           captions: captions,
           audioTimeline: audioTimeline,
           sceneTimeline: sceneTimeline,
+          commentTimeline: commentTimeline,
           config: cfg,
         );
         rawCandidates.add(
@@ -86,6 +99,7 @@ class SlidingWindowScorer {
         captions: captions,
         audioTimeline: audioTimeline,
         sceneTimeline: sceneTimeline,
+        commentTimeline: commentTimeline,
         config: cfg,
       );
       return [
@@ -121,6 +135,7 @@ class SlidingWindowScorer {
         captions: captions,
         audioTimeline: audioTimeline,
         sceneTimeline: sceneTimeline,
+        commentTimeline: commentTimeline,
         config: cfg,
       );
       snappedCandidates.add(
@@ -158,11 +173,13 @@ class SlidingWindowScorer {
     required List<CaptionCue> captions,
     required AudioTimeline audioTimeline,
     required SceneTimeline sceneTimeline,
+    required TimedCommentTimeline commentTimeline,
     required HighlightDetectionConfig config,
   }) {
     final hasCaptions = captions.isNotEmpty;
     final hasAudio = !audioTimeline.isEmpty;
     final hasScene = !sceneTimeline.isEmpty;
+    final hasComments = !commentTimeline.isEmpty;
 
     final hookScore = hasCaptions
         ? hookScorer.scoreWindow(
@@ -180,16 +197,21 @@ class SlidingWindowScorer {
           );
     final audioScore = hasAudio ? audioTimeline.scoreWindow(start, end) : 0.0;
     final sceneScore = hasScene ? sceneTimeline.scoreWindow(start, end) : 0.0;
+    final commentScore = hasComments
+        ? commentTimeline.scoreWindow(start, end)
+        : 0.0;
 
     final wHook = hasCaptions ? config.hookWeight : 0.0;
     final wAudio = hasAudio ? config.audioWeight : 0.0;
     final wScene = hasScene ? config.sceneWeight : 0.0;
-    final weightSum = wHook + wAudio + wScene;
+    final wComment = hasComments ? config.timedCommentWeight : 0.0;
+    final weightSum = wHook + wAudio + wScene + wComment;
 
     final combined = weightSum > 0
         ? ((wHook * hookScore.score +
                   wAudio * audioScore +
-                  wScene * sceneScore) /
+                  wScene * sceneScore +
+                  wComment * commentScore) /
               weightSum)
         : 0.0;
 
@@ -205,6 +227,9 @@ class SlidingWindowScorer {
       reasons.add('Hooks: ${hookScore.matchedHooks.join(', ')}');
     } else if (hasCaptions && hookScore.score > 0.25) {
       reasons.add('High speech engagement');
+    }
+    if (hasComments && commentScore >= 0.40) {
+      reasons.add('Timed comments peak');
     }
     if (hasAudio && audioScore >= 0.45) {
       reasons.add('Strong audio energy');

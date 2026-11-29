@@ -25,10 +25,7 @@ class DeviceMediaExporter implements MediaExporter {
   @override
   Future<void> shareVideo(String videoPath, {String? text}) async {
     await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(videoPath)],
-        text: text,
-      ),
+      ShareParams(files: [XFile(videoPath)], text: text),
     );
   }
 }

@@ -16,7 +16,13 @@ class SentenceBoundarySnapper {
     required Duration snapTolerance,
   }) {
     if (cues.isEmpty) {
-      return _clampBounds(rawStart, rawEnd, videoDuration, minDuration, maxDuration);
+      return _clampBounds(
+        rawStart,
+        rawEnd,
+        videoDuration,
+        minDuration,
+        maxDuration,
+      );
     }
 
     // Candidate starts: cue 0, cues right after sentence-ending punctuation, or any cue start.
@@ -31,7 +37,10 @@ class SentenceBoundarySnapper {
         continue;
       }
       final isSentenceStart =
-          i == 0 || _endsSentence(cues[i - 1].text) || (cues[i].start - cues[i - 1].end) >= const Duration(milliseconds: 700);
+          i == 0 ||
+          _endsSentence(cues[i - 1].text) ||
+          (cues[i].start - cues[i - 1].end) >=
+              const Duration(milliseconds: 700);
 
       if (isSentenceStart && (!bestStartIsSentence || dist < bestStartDist)) {
         snappedStart = candidate;
@@ -61,7 +70,8 @@ class SentenceBoundarySnapper {
       final isSentenceEnd =
           _endsSentence(cues[i].text) ||
           (i + 1 < cues.length &&
-              (cues[i + 1].start - cues[i].end) >= const Duration(milliseconds: 700));
+              (cues[i + 1].start - cues[i].end) >=
+                  const Duration(milliseconds: 700));
 
       if (isSentenceEnd && (!bestEndIsSentence || dist < bestEndDist)) {
         snappedEnd = candidate;

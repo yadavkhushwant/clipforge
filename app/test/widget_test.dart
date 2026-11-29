@@ -53,53 +53,54 @@ void main() {
     expect(decoded, ping);
   });
 
-  testWidgets('unauthenticated user sees AuthScreen and can sign in to Onboarding', (
-    tester,
-  ) async {
-    final authRepo = FakeAuthRepository();
-    addTearDown(authRepo.dispose);
+  testWidgets(
+    'unauthenticated user sees AuthScreen and can sign in to Onboarding',
+    (tester) async {
+      final authRepo = FakeAuthRepository();
+      addTearDown(authRepo.dispose);
 
-    final cache = OfflineCacheRepository(
-      keyValueStore: InMemoryKeyValueStore(),
-      secureTokenStore: InMemorySecureTokenStore(),
-    );
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
 
-    await tester.pumpWidget(buildTestApp(authRepo: authRepo, cache: cache));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(buildTestApp(authRepo: authRepo, cache: cache));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Sign In'), findsOneWidget);
-    expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Sign In'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Email'),
-      'creator@example.com',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Password'),
-      'secret123',
-    );
-    await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'creator@example.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'secret123',
+      );
+      await tester.tap(find.text('Sign In'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Creator Rights & Attribution'), findsOneWidget);
+      expect(find.text('Creator Rights & Attribution'), findsOneWidget);
 
-    final continueFinder = find.widgetWithText(
-      FilledButton,
-      'Confirm & Continue',
-    );
-    expect(tester.widget<FilledButton>(continueFinder).onPressed, isNull);
+      final continueFinder = find.widgetWithText(
+        FilledButton,
+        'Confirm & Continue',
+      );
+      expect(tester.widget<FilledButton>(continueFinder).onPressed, isNull);
 
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pump();
-    expect(tester.widget<FilledButton>(continueFinder).onPressed, isNotNull);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      expect(tester.widget<FilledButton>(continueFinder).onPressed, isNotNull);
 
-    await tester.tap(continueFinder);
-    await tester.pumpAndSettle();
+      await tester.tap(continueFinder);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Ready to create vertical reels'), findsOneWidget);
-    final savedPrefs = await cache.loadPreferences('user-1');
-    expect(savedPrefs.rightsConfirmed, isTrue);
-  });
+      expect(find.text('Ready to create vertical reels'), findsOneWidget);
+      final savedPrefs = await cache.loadPreferences('user-1');
+      expect(savedPrefs.rightsConfirmed, isTrue);
+    },
+  );
 
   testWidgets('sign up can verify email using OTP and proceed to Onboarding', (
     tester,
@@ -145,64 +146,71 @@ void main() {
     expect(find.text('Creator Rights & Attribution'), findsOneWidget);
   });
 
-  testWidgets('settings screen shows tier, updates CC preference, and signs out', (
-    tester,
-  ) async {
-    const user = AuthUser(id: 'user-pro', email: 'pro@example.com');
-    final authRepo = FakeAuthRepository(initialUser: user, accessToken: 'jwt');
-    addTearDown(authRepo.dispose);
+  testWidgets(
+    'settings screen shows tier, updates CC preference, and signs out',
+    (tester) async {
+      const user = AuthUser(id: 'user-pro', email: 'pro@example.com');
+      final authRepo = FakeAuthRepository(
+        initialUser: user,
+        accessToken: 'jwt',
+      );
+      addTearDown(authRepo.dispose);
 
-    final cache = OfflineCacheRepository(
-      keyValueStore: InMemoryKeyValueStore(),
-      secureTokenStore: InMemorySecureTokenStore(),
-    );
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
 
-    await tester.pumpWidget(
-      buildTestApp(
-        authRepo: authRepo,
-        cache: cache,
-        entitlement: EntitlementDto(
-          userId: user.id,
-          tier: 'pro',
-          status: 'active',
-          limits: const TierLimitsDto(
+      await tester.pumpWidget(
+        buildTestApp(
+          authRepo: authRepo,
+          cache: cache,
+          entitlement: EntitlementDto(
+            userId: user.id,
             tier: 'pro',
-            dailyRenderLimit: 50,
-            maxResolution: 1080,
-            slmUnlocked: true,
+            status: 'active',
+            limits: const TierLimitsDto(
+              tier: 'pro',
+              dailyRenderLimit: 50,
+              maxResolution: 1080,
+              slmUnlocked: true,
+            ),
+            entitlementToken: 'token',
+            tokenExpiresAt: DateTime.utc(2026, 11, 26),
           ),
-          entitlementToken: 'token',
-          tokenExpiresAt: DateTime.utc(2026, 11, 26),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // Complete onboarding first
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pump();
-    await tester.tap(find.text('Confirm & Continue'));
-    await tester.pumpAndSettle();
+      // Complete onboarding first
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      await tester.tap(find.text('Confirm & Continue'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('PRO • 1080p'), findsOneWidget);
+      expect(find.text('PRO • 1080p'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
-    await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
 
-    expect(find.text('pro@example.com'), findsOneWidget);
-    expect(find.text('Tier: PRO'), findsOneWidget);
-    expect(find.text('Local SLM mode: Unlocked'), findsOneWidget);
+      expect(find.text('pro@example.com'), findsOneWidget);
+      expect(find.text('Tier: PRO'), findsOneWidget);
+      expect(find.text('Local SLM mode: Unlocked'), findsOneWidget);
 
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.pumpAndSettle();
-    expect((await cache.loadPreferences(user.id)).creativeCommonsOnlyDefault, isTrue);
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(
+        (await cache.loadPreferences(user.id)).creativeCommonsOnlyDefault,
+        isTrue,
+      );
 
-    final signOutFinder = find.text('Sign Out');
-    await tester.scrollUntilVisible(signOutFinder, 150);
-    await tester.pumpAndSettle();
-    await tester.tap(signOutFinder);
-    await tester.pumpAndSettle();
-    expect(authRepo.signOutCalled, isTrue);
-    expect(find.text('Sign In'), findsOneWidget);
-  });
+      final signOutFinder = find.text('Sign Out');
+      await tester.scrollUntilVisible(signOutFinder, 150);
+      await tester.pumpAndSettle();
+      await tester.tap(signOutFinder);
+      await tester.pumpAndSettle();
+      expect(authRepo.signOutCalled, isTrue);
+      expect(find.text('Sign In'), findsOneWidget);
+    },
+  );
 }

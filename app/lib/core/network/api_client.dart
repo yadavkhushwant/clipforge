@@ -88,7 +88,10 @@ class ClipForgeApiClient {
       if (_isOfflineOrTimeout(e)) {
         final cached = await _cache.loadConfig();
         if (cached != null) {
-          AppLogger.warn('ApiClient', 'Offline /v1/config; serving cached config.');
+          AppLogger.warn(
+            'ApiClient',
+            'Offline /v1/config; serving cached config.',
+          );
           return CachedResult(data: cached, fromCache: true, isStale: false);
         }
       }
@@ -115,11 +118,7 @@ class ClipForgeApiClient {
             'ApiClient',
             'Offline /v1/entitlement; serving cached entitlement (stale=${!valid}).',
           );
-          return CachedResult(
-            data: cached,
-            fromCache: true,
-            isStale: !valid,
-          );
+          return CachedResult(data: cached, fromCache: true, isStale: !valid);
         }
       }
       throw _mapDioError(e, '/v1/entitlement');
@@ -133,10 +132,7 @@ class ClipForgeApiClient {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/v1/quota/reserve',
-        data: {
-          'idempotency_key': idempotencyKey,
-          'clip_count': clipCount,
-        },
+        data: {'idempotency_key': idempotencyKey, 'clip_count': clipCount},
       );
       final payload = response.data;
       if (payload == null) {

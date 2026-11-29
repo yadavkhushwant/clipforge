@@ -85,7 +85,10 @@ class DeviceMediaStorageManager implements MediaStorageManager {
     required String mediaDir,
     required String videoId,
   }) async {
-    for (final path in ['$mediaDir/$videoId.mp4', '$mediaDir/$videoId.mp4.part']) {
+    for (final path in [
+      '$mediaDir/$videoId.mp4',
+      '$mediaDir/$videoId.mp4.part',
+    ]) {
       final f = File(path);
       if (f.existsSync()) {
         f.deleteSync();

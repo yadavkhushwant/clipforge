@@ -22,7 +22,14 @@ class AppLogger {
     StackTrace? stackTrace,
   ]) {
     final full = error != null ? '$message | $error' : message;
-    _emit('ERROR', tag, full, level: 1000, error: error, stackTrace: stackTrace);
+    _emit(
+      'ERROR',
+      tag,
+      full,
+      level: 1000,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 
   static void _emit(

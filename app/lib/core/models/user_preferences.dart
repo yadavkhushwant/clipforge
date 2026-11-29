@@ -10,6 +10,10 @@ abstract class UserPreferences with _$UserPreferences {
     DateTime? rightsConfirmedAt,
     @Default(false) bool creativeCommonsOnlyDefault,
     @Default('') String selectedSlmModelId,
+    @Default('algorithmic') String defaultHighlightMode,
+    int? defaultClipLengthSeconds,
+    @Default(true) bool defaultCaptionsEnabled,
+    @Default('classicBold') String defaultCaptionStyle,
   }) = _UserPreferences;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) =>

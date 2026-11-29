@@ -192,11 +192,12 @@ class HookWordScorer {
         ? math.min(1.0, (totalWords / windowSec) / 3.0) * 0.20
         : 0.0;
 
-    final combined = (0.40 * avgScore +
-            0.25 * maxCueScore +
-            0.25 * openingMax +
-            densityBonus)
-        .clamp(0.0, 1.0);
+    final combined =
+        (0.40 * avgScore +
+                0.25 * maxCueScore +
+                0.25 * openingMax +
+                densityBonus)
+            .clamp(0.0, 1.0);
 
     return HookWindowScore(
       score: combined,

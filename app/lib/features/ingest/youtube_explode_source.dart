@@ -56,7 +56,8 @@ class YoutubeExplodeSource implements YouTubeSource {
     if (videoId == null) {
       throw const IngestFailure(
         kind: IngestFailureKind.invalidUrl,
-        userMessage: 'Please enter a valid YouTube video URL or 11-character video ID.',
+        userMessage:
+            'Please enter a valid YouTube video URL or 11-character video ID.',
       );
     }
 
@@ -133,12 +134,7 @@ class YoutubeExplodeSource implements YouTubeSource {
           cueStart: start,
           cueEnd: end,
         );
-        return CaptionCue(
-          start: start,
-          end: end,
-          text: c.text,
-          words: words,
-        );
+        return CaptionCue(start: start, end: end, text: c.text, words: words);
       }).toList();
 
       return CaptionTrack(info: track, cues: cues);
@@ -170,6 +166,51 @@ class YoutubeExplodeSource implements YouTubeSource {
   }
 
   @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async {
+    final resolvedId = extractYouTubeVideoId(videoId) ?? videoId;
+    try {
+      final video = await _yt.videos.get(resolvedId);
+      // ignore: deprecated_member_use
+      var page = await _yt.videos.commentsClient
+          .getComments(video)
+          .timeout(const Duration(seconds: 8));
+      if (page == null || page.isEmpty) {
+        return const [];
+      }
+      final collected = <VideoComment>[];
+      var pagesRead = 0;
+      while (page != null && pagesRead < maxPages) {
+        pagesRead++;
+        for (final c in page) {
+          collected.add(
+            VideoComment(
+              text: c.text,
+              likeCount: c.likeCount,
+              replyCount: c.replyCount,
+              isHearted: c.isHearted,
+            ),
+          );
+        }
+        if (pagesRead >= maxPages) {
+          break;
+        }
+        page = await page.nextPage().timeout(const Duration(seconds: 6));
+      }
+      AppLogger.info(
+        'Ingest',
+        'Fetched ${collected.length} top comment(s) across $pagesRead page(s) for video=$resolvedId',
+      );
+      return collected;
+    } catch (e) {
+      AppLogger.warn('Ingest', 'Top comments unavailable for $resolvedId', e);
+      return const [];
+    }
+  }
+
+  @override
   Stream<DownloadProgress> downloadVideoStream({
     required String videoId,
     required String destinationPath,
@@ -191,8 +232,7 @@ class YoutubeExplodeSource implements YouTubeSource {
     if (pool.isEmpty) {
       throw const IngestFailure(
         kind: IngestFailureKind.noCompatibleStream,
-        userMessage:
-            'No compatible muxed MP4 stream was found for this video.',
+        userMessage: 'No compatible muxed MP4 stream was found for this video.',
       );
     }
 
@@ -221,8 +261,9 @@ class YoutubeExplodeSource implements YouTubeSource {
     VideoLicense fallbackLicense = VideoLicense.unknown,
   }) {
     final detected = detectLicenseFromWatchHtml(video.description);
-    final license =
-        detected != VideoLicense.unknown ? detected : fallbackLicense;
+    final license = detected != VideoLicense.unknown
+        ? detected
+        : fallbackLicense;
 
     return SourceVideoMetadata(
       videoId: video.id.value,
@@ -274,7 +315,8 @@ class YoutubeExplodeSource implements YouTubeSource {
     if (error is yt.VideoUnavailableException) {
       return IngestFailure(
         kind: IngestFailureKind.videoUnavailable,
-        userMessage: 'This video is private, deleted, or unavailable in your region.',
+        userMessage:
+            'This video is private, deleted, or unavailable in your region.',
         technicalDetail: error.message,
       );
     }
@@ -312,7 +354,8 @@ class YoutubeExplodeSource implements YouTubeSource {
     if (error is SocketException || error is TimeoutException) {
       return IngestFailure(
         kind: IngestFailureKind.networkError,
-        userMessage: 'Network error while contacting YouTube. Check your connection and retry.',
+        userMessage:
+            'Network error while contacting YouTube. Check your connection and retry.',
         technicalDetail: error.toString(),
       );
     }

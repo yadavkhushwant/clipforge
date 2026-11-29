@@ -62,10 +62,7 @@ class SlmModelManager {
     final rawKey = config.id.trim().isNotEmpty
         ? '${config.id.trim()}-${config.version}'
         : config.version;
-    final safeKey = rawKey.replaceAll(
-      RegExp(r'[^a-zA-Z0-9._-]'),
-      '_',
-    );
+    final safeKey = rawKey.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     return '$modelsDir/clipforge-slm-$safeKey.gguf';
   }
 

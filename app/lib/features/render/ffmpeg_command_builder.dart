@@ -1,7 +1,4 @@
-enum BlurFilterMode {
-  scaleDownUp,
-  gblur,
-}
+enum BlurFilterMode { scaleDownUp, gblur }
 
 /// Builds non-GPL FFmpeg argument lists for 9:16 reframed reels with burned-in
 /// ASS captions + credit overlay and hardware-accelerated encoding.
@@ -91,8 +88,6 @@ class FfmpegCommandBuilder {
   String _formatSeconds(Duration d) =>
       (d.inMilliseconds / 1000.0).toStringAsFixed(3);
 
-  String _escapeFilterPath(String path) => path
-      .replaceAll('\\', '/')
-      .replaceAll(':', r'\:')
-      .replaceAll("'", r"\'");
+  String _escapeFilterPath(String path) =>
+      path.replaceAll('\\', '/').replaceAll(':', r'\:').replaceAll("'", r"\'");
 }

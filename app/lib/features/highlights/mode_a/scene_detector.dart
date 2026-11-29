@@ -3,10 +3,7 @@ import 'dart:typed_data';
 
 /// Normalized visual scene-change timeline.
 class SceneTimeline {
-  const SceneTimeline({
-    required this.binDuration,
-    required this.scores,
-  });
+  const SceneTimeline({required this.binDuration, required this.scores});
 
   static const empty = SceneTimeline(
     binDuration: Duration(seconds: 1),
@@ -23,8 +20,10 @@ class SceneTimeline {
     if (scores.isEmpty || binDuration.inMicroseconds <= 0 || end <= start) {
       return 0.0;
     }
-    final startIdx = (start.inMicroseconds ~/ binDuration.inMicroseconds)
-        .clamp(0, scores.length - 1);
+    final startIdx = (start.inMicroseconds ~/ binDuration.inMicroseconds).clamp(
+      0,
+      scores.length - 1,
+    );
     final endIdx = ((end.inMicroseconds - 1) ~/ binDuration.inMicroseconds)
         .clamp(startIdx, scores.length - 1);
 
@@ -58,7 +57,8 @@ class SceneDetector {
     }
 
     final totalSeconds = frames.length / fps;
-    final binSeconds = binDuration.inMicroseconds / Duration.microsecondsPerSecond;
+    final binSeconds =
+        binDuration.inMicroseconds / Duration.microsecondsPerSecond;
     final binCount = math.max(1, (totalSeconds / binSeconds).ceil());
     final binPeaks = List<double>.filled(binCount, 0.0);
 
@@ -80,7 +80,10 @@ class SceneDetector {
       }
       final meanDiff = samples > 0 ? diffSum / (samples * 255.0) : 0.0;
       final timestampSeconds = i / fps;
-      final binIdx = (timestampSeconds / binSeconds).floor().clamp(0, binCount - 1);
+      final binIdx = (timestampSeconds / binSeconds).floor().clamp(
+        0,
+        binCount - 1,
+      );
       if (meanDiff > binPeaks[binIdx]) {
         binPeaks[binIdx] = meanDiff;
       }

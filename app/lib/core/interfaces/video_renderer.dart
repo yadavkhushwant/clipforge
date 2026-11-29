@@ -1,12 +1,10 @@
 import 'youtube_source.dart';
 
 /// Lifecycle stages of an on-device clip render job.
-enum RenderStage {
-  preparing,
-  rendering,
-  finalizing,
-  completed,
-}
+enum RenderStage { preparing, rendering, finalizing, completed }
+
+/// Visual preset for burned-in ASS captions on vertical reels.
+enum CaptionStyle { classicBold, boxedPill, minimalClean, centeredPop }
 
 /// Progress snapshot emitted by [VideoRenderer.renderClip].
 class RenderProgress {
@@ -51,6 +49,8 @@ class RenderClipRequest {
     required this.channelName,
     required this.targetHeight,
     this.captions = const [],
+    this.captionsEnabled = true,
+    this.captionStyle = CaptionStyle.classicBold,
     this.assSubtitlePath,
     this.disabledHardwareEncoders = const [],
     this.preferGblur = false,
@@ -70,6 +70,8 @@ class RenderClipRequest {
   final int targetHeight;
 
   final List<CaptionCue> captions;
+  final bool captionsEnabled;
+  final CaptionStyle captionStyle;
   final String? assSubtitlePath;
   final List<String> disabledHardwareEncoders;
   final bool preferGblur;

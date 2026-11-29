@@ -7,6 +7,7 @@ import '../ingest/ingest_controller.dart';
 import '../ingest/media_storage_manager.dart';
 import '../render/clip_video_player.dart';
 import '../render/trim_render_controller.dart';
+import '../settings/studio_defaults_sheet.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -34,94 +35,109 @@ class HomeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Chip(label: Text('$tierLabel • $resolutionLabel')),
-                      const SizedBox(width: 8),
-                      if (prefs?.creativeCommonsOnlyDefault == true)
-                        const Chip(label: Text('CC Filter On')),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Ready to create vertical reels',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Chip(
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          label: Text('$tierLabel • $resolutionLabel'),
+                        ),
+                        const SizedBox(width: 8),
+                        if (prefs?.creativeCommonsOnlyDefault == true)
+                          const Chip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: Text('CC Filter On'),
+                          ),
+                      ],
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Ready to create vertical reels',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'YouTube ingest, local video import, Mode A/B highlights, and 9:16 rendering run on device with mandatory source credit.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const StudioDefaultsSummaryCard(title: 'Default Studio Settings'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => context.push('/ingest'),
+              icon: const Icon(Icons.video_library_outlined),
+              label: const Text('Import YouTube Video'),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Trimmed Reels',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'YouTube ingest, local video import, Mode A/B highlights, and 9:16 rendering run on device with mandatory source credit.',
+                ),
+                IconButton(
+                  tooltip: 'Refresh Reels',
+                  onPressed: () => ref.invalidate(savedReelsProvider),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+            if (reels.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    'No trimmed reels yet. Import a video and render a 9:16 clip to watch it here.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: () => context.push('/ingest'),
-            icon: const Icon(Icons.video_library_outlined),
-            label: const Text('Import YouTube Video'),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Trimmed Reels',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
                 ),
-              ),
-              IconButton(
-                tooltip: 'Refresh Reels',
-                onPressed: () => ref.invalidate(savedReelsProvider),
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-          if (reels.isEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'No trimmed reels yet. Import a video and render a 9:16 clip to watch it here.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+              )
+            else
+              for (final reel in reels)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.play_circle_outline, size: 32),
+                    title: Text(
+                      reel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${(reel.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _openReelPreviewDialog(context, ref, reel),
                   ),
                 ),
-              ),
-            )
-          else
-            for (final reel in reels)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.play_circle_outline, size: 32),
-                  title: Text(
-                    reel.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${(reel.sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _openReelPreviewDialog(context, ref, reel),
-                ),
-              ),
-        ],
+          ],
+        ),
       ),
     );
   }

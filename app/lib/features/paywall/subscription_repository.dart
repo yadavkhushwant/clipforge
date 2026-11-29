@@ -56,8 +56,7 @@ class RevenueCatSubscriptionRepository implements SubscriptionRepository {
 
   Future<void> _ensureConfigured([String? appUserId]) async {
     if (!_configured) {
-      final config = rc.PurchasesConfiguration(_apiKey)
-        ..appUserID = appUserId;
+      final config = rc.PurchasesConfiguration(_apiKey)..appUserID = appUserId;
       await rc.Purchases.configure(config);
       _configured = true;
     } else if (appUserId != null && appUserId.isNotEmpty) {
@@ -122,7 +121,11 @@ class RevenueCatSubscriptionRepository implements SubscriptionRepository {
       );
     } on PlatformException catch (e) {
       final errorCode = rc.PurchasesErrorHelper.getErrorCode(e);
-      AppLogger.warn('Paywall', 'RevenueCat purchase error code=$errorCode', e.message);
+      AppLogger.warn(
+        'Paywall',
+        'RevenueCat purchase error code=$errorCode',
+        e.message,
+      );
       if (errorCode == rc.PurchasesErrorCode.purchaseCancelledError) {
         throw const SubscriptionFailure(
           'Purchase was cancelled.',
@@ -140,9 +143,7 @@ class RevenueCatSubscriptionRepository implements SubscriptionRepository {
       final info = await rc.Purchases.restorePurchases();
       return info.entitlements.active.containsKey(proEntitlementId);
     } on PlatformException catch (e) {
-      throw SubscriptionFailure(
-        e.message ?? 'Failed to restore purchases.',
-      );
+      throw SubscriptionFailure(e.message ?? 'Failed to restore purchases.');
     }
   }
 

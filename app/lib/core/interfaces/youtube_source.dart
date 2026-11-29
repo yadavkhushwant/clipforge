@@ -1,11 +1,7 @@
 import 'dart:async';
 
 /// License classification extracted from a source video when available.
-enum VideoLicense {
-  creativeCommons,
-  standard,
-  unknown,
-}
+enum VideoLicense { creativeCommons, standard, unknown }
 
 /// Metadata for a source YouTube video.
 class SourceVideoMetadata {
@@ -75,10 +71,7 @@ class CaptionTrackInfo {
 
 /// Full parsed caption track.
 class CaptionTrack {
-  const CaptionTrack({
-    required this.info,
-    required this.cues,
-  });
+  const CaptionTrack({required this.info, required this.cues});
 
   final CaptionTrackInfo info;
   final List<CaptionCue> cues;
@@ -163,6 +156,21 @@ class IngestFailure implements Exception {
   String toString() => 'IngestFailure($kind): $userMessage';
 }
 
+/// Lightweight comment metadata used for timed-comment highlight scoring.
+class VideoComment {
+  const VideoComment({
+    required this.text,
+    this.likeCount = 0,
+    this.replyCount = 0,
+    this.isHearted = false,
+  });
+
+  final String text;
+  final int likeCount;
+  final int replyCount;
+  final bool isHearted;
+}
+
 /// Abstract interface for video ingestion so extractor implementations can be swapped.
 abstract class YouTubeSource {
   Future<List<SourceVideoMetadata>> searchVideos(
@@ -177,6 +185,11 @@ abstract class YouTubeSource {
   Future<CaptionTrack> fetchCaptions({
     required String videoId,
     required CaptionTrackInfo track,
+  });
+
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
   });
 
   Future<String?> resolvePreviewUrl(String videoId);

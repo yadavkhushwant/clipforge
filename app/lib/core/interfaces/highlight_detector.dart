@@ -1,10 +1,7 @@
 import 'youtube_source.dart';
 
 /// Highlight detection strategy mode.
-enum HighlightMode {
-  algorithmic,
-  slm,
-}
+enum HighlightMode { algorithmic, slm }
 
 /// Tunable bounds for sliding-window highlight detection and suppression.
 class HighlightDetectionConfig {
@@ -20,6 +17,7 @@ class HighlightDetectionConfig {
     this.hookWeight = 0.50,
     this.audioWeight = 0.30,
     this.sceneWeight = 0.20,
+    this.timedCommentWeight = 0.25,
   });
 
   final Duration minClipDuration;
@@ -33,6 +31,7 @@ class HighlightDetectionConfig {
   final double hookWeight;
   final double audioWeight;
   final double sceneWeight;
+  final double timedCommentWeight;
 }
 
 /// Ranked candidate clip returned by a [HighlightDetector].
@@ -63,6 +62,7 @@ class HighlightDetectionInput {
     required this.transcriptText,
     required this.videoDuration,
     this.captions = const [],
+    this.timedComments = const [],
     this.audioRmsTimeline = const [],
     this.audioBinDuration = const Duration(seconds: 1),
     this.sceneChangeTimeline = const [],
@@ -74,6 +74,7 @@ class HighlightDetectionInput {
   final String transcriptText;
   final Duration videoDuration;
   final List<CaptionCue> captions;
+  final List<VideoComment> timedComments;
   final List<double> audioRmsTimeline;
   final Duration audioBinDuration;
   final List<double> sceneChangeTimeline;

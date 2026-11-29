@@ -4,10 +4,7 @@ import 'package:file_picker/file_picker.dart';
 
 /// Metadata for a user-picked local media or caption file.
 class PickedLocalFile {
-  const PickedLocalFile({
-    required this.path,
-    required this.name,
-  });
+  const PickedLocalFile({required this.path, required this.name});
 
   final String path;
   final String name;

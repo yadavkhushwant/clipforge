@@ -4,28 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/video_renderer.dart';
 import '../../core/logging/app_logger.dart';
-import '../../core/network/api_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/highlights_controller.dart';
 import '../ingest/ingest_controller.dart';
-import '../ingest/media_storage_manager.dart';
-import 'ffmpeg_video_renderer.dart';
-import 'media_export_service.dart';
+import '../settings/studio_defaults_sheet.dart';
+import 'reel_render_runner.dart';
 
-final savedReelsProvider = FutureProvider<List<SavedReelInfo>>((ref) async {
-  final dir = await ref.watch(ingestDirectoryResolverProvider)();
-  return ref.watch(mediaStorageManagerProvider).listSavedReels(mediaDir: dir);
-});
+export 'reel_render_runner.dart'
+    show mediaExporterProvider, savedReelsProvider, videoRendererProvider;
 
-final videoRendererProvider = Provider<VideoRenderer>(
-  (ref) => FfmpegVideoRenderer(),
-);
-
-final mediaExporterProvider = Provider<MediaExporter>(
-  (ref) => const DeviceMediaExporter(),
-);
-
-enum TrimRenderStatus { idle, reservingQuota, rendering, cancelled, failed, completed }
+enum TrimRenderStatus {
+  idle,
+  reservingQuota,
+  rendering,
+  cancelled,
+  failed,
+  completed,
+}
 
 class TrimRenderState {
   const TrimRenderState({
@@ -35,6 +30,8 @@ class TrimRenderState {
     this.status = TrimRenderStatus.idle,
     this.progress = 0.0,
     this.stageLabel = '',
+    this.captionsEnabled = true,
+    this.captionStyle = CaptionStyle.classicBold,
     this.outputPath,
     this.remainingQuota,
     this.quotaExceeded = false,
@@ -48,6 +45,8 @@ class TrimRenderState {
   final TrimRenderStatus status;
   final double progress;
   final String stageLabel;
+  final bool captionsEnabled;
+  final CaptionStyle captionStyle;
   final String? outputPath;
   final int? remainingQuota;
   final bool quotaExceeded;
@@ -63,6 +62,8 @@ class TrimRenderState {
     TrimRenderStatus? status,
     double? progress,
     String? stageLabel,
+    bool? captionsEnabled,
+    CaptionStyle? captionStyle,
     String? outputPath,
     bool clearOutputPath = false,
     int? remainingQuota,
@@ -79,6 +80,8 @@ class TrimRenderState {
       status: status ?? this.status,
       progress: progress ?? this.progress,
       stageLabel: stageLabel ?? this.stageLabel,
+      captionsEnabled: captionsEnabled ?? this.captionsEnabled,
+      captionStyle: captionStyle ?? this.captionStyle,
       outputPath: clearOutputPath ? null : (outputPath ?? this.outputPath),
       remainingQuota: remainingQuota ?? this.remainingQuota,
       quotaExceeded: quotaExceeded ?? this.quotaExceeded,
@@ -102,26 +105,64 @@ class TrimRenderController extends Notifier<TrimRenderState> {
 
     final ingest = ref.watch(ingestControllerProvider);
     final candidate = ref.watch(highlightsControllerProvider).selectedCandidate;
+    final prefs = ref.read(userPreferencesProvider).value;
 
     final cues = ingest.loadedCaptions?.cues ?? const [];
-    final fallbackDur = candidate?.end ??
+    final fallbackDur =
+        candidate?.end ??
         (cues.isNotEmpty ? cues.last.end : const Duration(seconds: 60));
-    final videoDuration = (ingest.selectedVideo?.duration ?? Duration.zero) > Duration.zero
+    final videoDuration =
+        (ingest.selectedVideo?.duration ?? Duration.zero) > Duration.zero
         ? ingest.selectedVideo!.duration
         : fallbackDur;
 
+    final defaultLenSec = prefs?.defaultClipLengthSeconds ?? 20;
     final initialStart = candidate?.start ?? Duration.zero;
-    final rawEnd = candidate?.end ??
-        (videoDuration < const Duration(seconds: 20)
+    final rawEnd =
+        candidate?.end ??
+        (videoDuration < Duration(seconds: defaultLenSec)
             ? videoDuration
-            : const Duration(seconds: 20));
+            : Duration(seconds: defaultLenSec));
     final initialEnd = rawEnd > videoDuration ? videoDuration : rawEnd;
 
     return TrimRenderState(
       trimStart: initialStart,
       trimEnd: initialEnd > initialStart ? initialEnd : videoDuration,
       videoDuration: videoDuration,
+      captionsEnabled: prefs?.defaultCaptionsEnabled ?? true,
+      captionStyle: prefs != null
+          ? parseCaptionStyle(prefs.defaultCaptionStyle)
+          : CaptionStyle.classicBold,
     );
+  }
+
+  /// Refreshes caption defaults after editing studio defaults from the card.
+  void syncStudioDefaults() {
+    final prefs = ref.read(userPreferencesProvider).value;
+    if (prefs == null) {
+      return;
+    }
+    state = state.copyWith(
+      captionsEnabled: prefs.defaultCaptionsEnabled,
+      captionStyle: parseCaptionStyle(prefs.defaultCaptionStyle),
+    );
+  }
+
+  /// Snaps clip end (or shifts start earlier near video end) to [seconds].
+  void setDurationPreset(int seconds) {
+    final target = Duration(seconds: seconds);
+    final maxDur = state.videoDuration;
+    if (maxDur <= target) {
+      updateRange(Duration.zero, maxDur);
+      return;
+    }
+    var newStart = state.trimStart;
+    var newEnd = newStart + target;
+    if (newEnd > maxDur) {
+      newEnd = maxDur;
+      newStart = maxDur - target;
+    }
+    updateRange(newStart, newEnd);
   }
 
   void updateRange(Duration newStart, Duration newEnd) {
@@ -133,7 +174,9 @@ class TrimRenderController extends Notifier<TrimRenderState> {
       if (start + minClipDuration <= maxDur) {
         end = start + minClipDuration;
       } else {
-        start = maxDur > minClipDuration ? maxDur - minClipDuration : Duration.zero;
+        start = maxDur > minClipDuration
+            ? maxDur - minClipDuration
+            : Duration.zero;
         end = maxDur;
       }
     }
@@ -156,6 +199,14 @@ class TrimRenderController extends Notifier<TrimRenderState> {
 
   void nudgeEnd(Duration delta) {
     updateRange(state.trimStart, state.trimEnd + delta);
+  }
+
+  void setCaptionsEnabled(bool enabled) {
+    state = state.copyWith(captionsEnabled: enabled);
+  }
+
+  void setCaptionStyle(CaptionStyle style) {
+    state = state.copyWith(captionStyle: style);
   }
 
   void updateVideoDuration(Duration actualDuration) {
@@ -215,33 +266,23 @@ class TrimRenderController extends Notifier<TrimRenderState> {
       clearOutputPath: true,
     );
 
-    final jobKey =
-        '${video.videoId}_${state.trimStart.inMilliseconds}_${state.trimEnd.inMilliseconds}_${DateTime.now().microsecondsSinceEpoch}';
-    String reservationId;
-    try {
-      final reservation = await ref
-          .read(apiClientProvider)
-          .reserveQuota(idempotencyKey: jobKey, clipCount: 1);
-      reservationId = reservation.reservationId;
-      state = state.copyWith(remainingQuota: reservation.remaining);
-    } on QuotaExceededException catch (e) {
+    final reserve = await reserveSingleClipQuota(
+      ref,
+      videoId: video.videoId,
+      start: state.trimStart,
+      end: state.trimEnd,
+    );
+    if (!reserve.ok) {
       state = state.copyWith(
         status: TrimRenderStatus.failed,
-        quotaExceeded: true,
-        errorMessage: e.message,
-      );
-      return;
-    } on ApiClientException catch (e) {
-      state = state.copyWith(
-        status: TrimRenderStatus.failed,
-        errorMessage: e.message,
+        quotaExceeded: reserve.quotaExceeded,
+        errorMessage: reserve.errorMessage,
       );
       return;
     }
+    final reservationId = reserve.reservationId!;
+    state = state.copyWith(remainingQuota: reserve.remainingQuota);
 
-    final targetHeight =
-        ref.read(entitlementProvider).value?.data.limits.maxResolution ?? 720;
-    final remoteRender = ref.read(remoteConfigProvider).value?.data.render;
     final dir = await ref.read(ingestDirectoryResolverProvider)();
     final outputPath =
         '$dir/reel_${video.videoId}_${state.trimStart.inSeconds}_${state.trimEnd.inSeconds}.mp4';
@@ -253,20 +294,19 @@ class TrimRenderController extends Notifier<TrimRenderState> {
       stageLabel: 'Preparing 9:16 reframe...',
     );
 
-    final stream = ref.read(videoRendererProvider).renderClip(
-          RenderClipRequest(
-            sourceVideoPath: sourcePath,
+    final stream = ref
+        .read(videoRendererProvider)
+        .renderClip(
+          buildRenderClipRequest(
+            ref,
+            sourcePath: sourcePath,
             outputPath: outputPath,
             start: state.trimStart,
             end: state.trimEnd,
             channelName: video.channelName,
-            targetHeight: targetHeight,
             captions: ingest.loadedCaptions?.cues ?? const [],
-            disabledHardwareEncoders:
-                remoteRender?.disabledHardwareEncoders ?? const [],
-            preferGblur: remoteRender?.preferGblur ?? false,
-            bitrate720p: remoteRender?.bitrate720p ?? '3500k',
-            bitrate1080p: remoteRender?.bitrate1080p ?? '6000k',
+            captionsEnabled: state.captionsEnabled,
+            captionStyle: state.captionStyle,
           ),
         );
 
@@ -275,38 +315,28 @@ class TrimRenderController extends Notifier<TrimRenderState> {
         if (!event.isComplete) {
           state = state.copyWith(
             progress: event.fraction,
-            stageLabel: _stageLabel(event.stage),
+            stageLabel: renderStageLabel(event.stage),
             status: TrimRenderStatus.rendering,
           );
           return;
         }
 
-        try {
-          final commit = await ref
-              .read(apiClientProvider)
-              .commitQuota(reservationId);
-          unawaited(_pruneSourceCacheSafely(video.videoId));
-          state = state.copyWith(
-            progress: 1.0,
-            stageLabel: _stageLabel(RenderStage.completed),
-            status: TrimRenderStatus.completed,
-            outputPath: event.outputPath,
-            remainingQuota: commit.remaining,
-          );
-        } on ApiClientException catch (e) {
-          AppLogger.warn('Render', 'Quota commit failed after render', e);
-          unawaited(_pruneSourceCacheSafely(video.videoId));
-          state = state.copyWith(
-            progress: 1.0,
-            stageLabel: _stageLabel(RenderStage.completed),
-            status: TrimRenderStatus.completed,
-            outputPath: event.outputPath,
-            infoMessage: 'Render finished (quota sync pending: ${e.message})',
-          );
-        }
+        final committed = await commitSingleClipQuota(
+          ref,
+          reservationId,
+          video.videoId,
+        );
+        state = state.copyWith(
+          progress: 1.0,
+          stageLabel: renderStageLabel(RenderStage.completed),
+          status: TrimRenderStatus.completed,
+          outputPath: event.outputPath,
+          remainingQuota: committed.remainingQuota,
+          infoMessage: committed.infoMessage,
+        );
       },
       onError: (Object error, StackTrace stackTrace) async {
-        await _releaseReservationSafely(reservationId);
+        final released = await releaseSingleClipQuotaSafely(ref, reservationId);
         if (error is RenderFailure) {
           if (error.isCancelled) {
             AppLogger.warn('Render', 'Render cancelled by user');
@@ -319,47 +349,27 @@ class TrimRenderController extends Notifier<TrimRenderState> {
             );
           }
           state = state.copyWith(
+            remainingQuota: released ?? state.remainingQuota,
             status: error.isCancelled
                 ? TrimRenderStatus.cancelled
                 : TrimRenderStatus.failed,
             errorMessage: error.userMessage,
           );
         } else {
-          AppLogger.error('Render', 'Unexpected render error', error, stackTrace);
+          AppLogger.error(
+            'Render',
+            'Unexpected render error',
+            error,
+            stackTrace,
+          );
           state = state.copyWith(
+            remainingQuota: released ?? state.remainingQuota,
             status: TrimRenderStatus.failed,
             errorMessage: 'Render failed unexpectedly.',
           );
         }
       },
     );
-  }
-
-  Future<void> _pruneSourceCacheSafely(String activeVideoId) async {
-    try {
-      final dir = await ref.read(ingestDirectoryResolverProvider)();
-      await ref
-          .read(mediaStorageManagerProvider)
-          .pruneOldSources(mediaDir: dir, keepVideoId: activeVideoId);
-      ref.invalidate(savedReelsProvider);
-    } catch (e) {
-      AppLogger.warn('Render', 'Source cache prune failed', e);
-    }
-  }
-
-  Future<void> _releaseReservationSafely(String reservationId) async {
-    try {
-      final released = await ref
-          .read(apiClientProvider)
-          .releaseQuota(reservationId);
-      state = state.copyWith(remainingQuota: released.remaining);
-    } catch (e) {
-      AppLogger.warn(
-        'Render',
-        'Could not release failed render quota reservation=$reservationId',
-        e,
-      );
-    }
   }
 
   Future<void> cancelRender() async {
@@ -378,9 +388,7 @@ class TrimRenderController extends Notifier<TrimRenderState> {
         clearError: true,
       );
     } catch (e) {
-      state = state.copyWith(
-        errorMessage: 'Could not save to gallery: $e',
-      );
+      state = state.copyWith(errorMessage: 'Could not save to gallery: $e');
     }
   }
 
@@ -392,26 +400,17 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     final channel =
         ref.read(ingestControllerProvider).selectedVideo?.channelName ?? '';
     try {
-      await ref.read(mediaExporterProvider).shareVideo(
+      await ref
+          .read(mediaExporterProvider)
+          .shareVideo(
             path,
             text: channel.isNotEmpty
                 ? 'Clipped from $channel with ClipForge'
                 : 'Created with ClipForge',
           );
     } catch (e) {
-      state = state.copyWith(
-        errorMessage: 'Could not open share sheet: $e',
-      );
+      state = state.copyWith(errorMessage: 'Could not open share sheet: $e');
     }
-  }
-
-  String _stageLabel(RenderStage stage) {
-    return switch (stage) {
-      RenderStage.preparing => 'Preparing captions & credit overlay...',
-      RenderStage.rendering => 'Rendering 9:16 vertical reel...',
-      RenderStage.finalizing => 'Finalizing MP4...',
-      RenderStage.completed => 'Render complete!',
-    };
   }
 }
 

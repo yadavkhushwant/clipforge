@@ -26,8 +26,7 @@ class _TrackingYouTubeSource implements YouTubeSource {
   Future<List<SourceVideoMetadata>> searchVideos(
     String query, {
     bool creativeCommonsOnly = false,
-  }) async =>
-      const [sampleVideo];
+  }) async => const [sampleVideo];
 
   @override
   Future<SourceVideoMetadata> fetchMetadata(String urlOrId) async =>
@@ -41,11 +40,16 @@ class _TrackingYouTubeSource implements YouTubeSource {
   Future<CaptionTrack> fetchCaptions({
     required String videoId,
     required CaptionTrackInfo track,
-  }) =>
-      throw UnimplementedError();
+  }) => throw UnimplementedError();
 
   @override
   Future<String?> resolvePreviewUrl(String videoId) async => null;
+
+  @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async => const [];
 
   @override
   Stream<DownloadProgress> downloadVideoStream({
@@ -76,8 +80,7 @@ class _FakeMediaStorageManager implements MediaStorageManager {
   Future<CachedSourceInfo?> findCachedSource({
     required String mediaDir,
     required String videoId,
-  }) async =>
-      cached;
+  }) async => cached;
 
   @override
   Future<void> deleteSourceFiles({
@@ -89,8 +92,9 @@ class _FakeMediaStorageManager implements MediaStorageManager {
   }
 
   @override
-  Future<List<SavedReelInfo>> listSavedReels({required String mediaDir}) async =>
-      const [];
+  Future<List<SavedReelInfo>> listSavedReels({
+    required String mediaDir,
+  }) async => const [];
 
   @override
   Future<void> deleteSavedReel(String path) async {}
@@ -110,9 +114,9 @@ class _FakeMediaStorageManager implements MediaStorageManager {
 class _FixedUserPrefs extends UserPreferencesNotifier {
   @override
   Future<UserPreferences> build() async => const UserPreferences(
-        rightsConfirmed: true,
-        creativeCommonsOnlyDefault: false,
-      );
+    rightsConfirmed: true,
+    creativeCommonsOnlyDefault: false,
+  );
 }
 
 void main() {

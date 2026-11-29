@@ -24,7 +24,8 @@ class SharedPreferencesKeyValueStore implements KeyValueStore {
       _prefs ??= await SharedPreferences.getInstance();
 
   @override
-  Future<String?> getString(String key) async => (await _instance).getString(key);
+  Future<String?> getString(String key) async =>
+      (await _instance).getString(key);
 
   @override
   Future<void> setString(String key, String value) async {
@@ -38,9 +39,7 @@ class SharedPreferencesKeyValueStore implements KeyValueStore {
 }
 
 class FlutterSecureTokenStore implements SecureTokenStore {
-  const FlutterSecureTokenStore([
-    this._storage = const FlutterSecureStorage(),
-  ]);
+  const FlutterSecureTokenStore([this._storage = const FlutterSecureStorage()]);
 
   final FlutterSecureStorage _storage;
 

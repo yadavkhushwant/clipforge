@@ -26,8 +26,10 @@ class AudioTimeline {
     if (rmsValues.isEmpty || binDuration.inMicroseconds <= 0 || end <= start) {
       return 0.0;
     }
-    final startIdx = (start.inMicroseconds ~/ binDuration.inMicroseconds)
-        .clamp(0, rmsValues.length - 1);
+    final startIdx = (start.inMicroseconds ~/ binDuration.inMicroseconds).clamp(
+      0,
+      rmsValues.length - 1,
+    );
     final endIdx = ((end.inMicroseconds - 1) ~/ binDuration.inMicroseconds)
         .clamp(startIdx, rmsValues.length - 1);
 
@@ -80,9 +82,11 @@ class AudioAnalyzer {
     final byteData = ByteData.sublistView(pcmBytes);
     final rawRms = <double>[];
 
-    for (var offsetFrame = 0;
-        offsetFrame < totalFrames;
-        offsetFrame += framesPerBin) {
+    for (
+      var offsetFrame = 0;
+      offsetFrame < totalFrames;
+      offsetFrame += framesPerBin
+    ) {
       final endFrame = math.min(totalFrames, offsetFrame + framesPerBin);
       var sumSquares = 0.0;
       var sampleCount = 0;

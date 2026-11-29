@@ -47,6 +47,7 @@ class IngestState {
     this.captionTracks = const [],
     this.selectedTrackInfo,
     this.loadedCaptions,
+    this.topComments = const [],
     this.downloadStage = DownloadStage.idle,
     this.progress,
     this.downloadedFilePath,
@@ -64,6 +65,7 @@ class IngestState {
   final List<CaptionTrackInfo> captionTracks;
   final CaptionTrackInfo? selectedTrackInfo;
   final CaptionTrack? loadedCaptions;
+  final List<VideoComment> topComments;
   final DownloadStage downloadStage;
   final DownloadProgress? progress;
   final String? downloadedFilePath;
@@ -84,6 +86,7 @@ class IngestState {
     bool clearSelectedTrackInfo = false,
     CaptionTrack? loadedCaptions,
     bool clearLoadedCaptions = false,
+    List<VideoComment>? topComments,
     DownloadStage? downloadStage,
     DownloadProgress? progress,
     bool clearProgress = false,
@@ -112,6 +115,7 @@ class IngestState {
       loadedCaptions: clearLoadedCaptions
           ? null
           : (loadedCaptions ?? this.loadedCaptions),
+      topComments: topComments ?? this.topComments,
       downloadStage: downloadStage ?? this.downloadStage,
       progress: clearProgress ? null : (progress ?? this.progress),
       downloadedFilePath: clearDownloadedFilePath
@@ -209,7 +213,8 @@ class IngestController extends Notifier<IngestState> {
     } catch (_) {
       state = state.copyWith(
         isLoading: false,
-        errorMessage: 'Could not complete YouTube search right now. Please try again.',
+        errorMessage:
+            'Could not complete YouTube search right now. Please try again.',
       );
     }
   }
@@ -222,6 +227,7 @@ class IngestController extends Notifier<IngestState> {
       captionTracks: const [],
       clearSelectedTrackInfo: true,
       clearLoadedCaptions: true,
+      topComments: const [],
       downloadStage: DownloadStage.idle,
       clearProgress: true,
       clearDownloadedFilePath: true,
@@ -235,9 +241,8 @@ class IngestController extends Notifier<IngestState> {
     try {
       final metadata = await source.fetchMetadata(urlOrId);
       final tracks = await source.fetchCaptionTracks(metadata.videoId);
-      final preferredTrack = tracks
-          .where((t) => t.languageCode.startsWith('en'))
-          .firstOrNull ??
+      final preferredTrack =
+          tracks.where((t) => t.languageCode.startsWith('en')).firstOrNull ??
           tracks.firstOrNull;
 
       CaptionTrack? loaded;
@@ -247,6 +252,7 @@ class IngestController extends Notifier<IngestState> {
           track: preferredTrack,
         );
       }
+      final topComments = await source.fetchTopComments(metadata.videoId);
 
       final dir = await ref.read(ingestDirectoryResolverProvider)();
       final cached = await ref
@@ -265,8 +271,10 @@ class IngestController extends Notifier<IngestState> {
         captionTracks: tracks,
         selectedTrackInfo: preferredTrack,
         loadedCaptions: loaded,
-        downloadStage:
-            cached != null ? DownloadStage.completed : DownloadStage.idle,
+        topComments: topComments,
+        downloadStage: cached != null
+            ? DownloadStage.completed
+            : DownloadStage.idle,
         downloadedFilePath: cached?.path,
         isCachedDownload: cached != null,
         cachedSizeBytes: cached?.sizeBytes,
@@ -449,7 +457,8 @@ class IngestController extends Notifier<IngestState> {
       unawaited(_downloadSub?.cancel());
       _cancelToken?.cancel();
 
-      final cleanTitle = (titleOverride != null && titleOverride.trim().isNotEmpty)
+      final cleanTitle =
+          (titleOverride != null && titleOverride.trim().isNotEmpty)
           ? titleOverride.trim()
           : _titleFromFileName(picked.name);
       final localId = 'local_${DateTime.now().millisecondsSinceEpoch}';
@@ -497,7 +506,8 @@ class IngestController extends Notifier<IngestState> {
     final video = state.selectedVideo;
     if (video == null) {
       state = state.copyWith(
-        errorMessage: 'Select or import a video first before attaching captions.',
+        errorMessage:
+            'Select or import a video first before attaching captions.',
       );
       return;
     }
@@ -559,9 +569,7 @@ class IngestController extends Notifier<IngestState> {
       );
     } catch (e, st) {
       AppLogger.error('Ingest', 'Local caption import failed', e, st);
-      state = state.copyWith(
-        errorMessage: 'Could not read captions file: $e',
-      );
+      state = state.copyWith(errorMessage: 'Could not read captions file: $e');
     }
   }
 
