@@ -92,12 +92,29 @@ class _FakeMediaStorageManager implements MediaStorageManager {
   }
 
   @override
+  Future<void> saveProjectMetadata({
+    required String mediaDir,
+    required ProjectMetadata metadata,
+  }) async {}
+
+  @override
   Future<List<SavedReelInfo>> listSavedReels({
     required String mediaDir,
   }) async => const [];
 
   @override
+  Future<List<VideoProjectGroup>> listVideoProjects({
+    required String mediaDir,
+  }) async => const [];
+
+  @override
   Future<void> deleteSavedReel(String path) async {}
+
+  @override
+  Future<void> deleteProject({
+    required String mediaDir,
+    required String videoId,
+  }) async {}
 
   @override
   Future<int> pruneOldSources({
@@ -163,6 +180,16 @@ void main() {
       expect(assScratch.existsSync(), isFalse);
       expect(partScratch.existsSync(), isFalse);
       expect(staleSource.existsSync(), isFalse);
+
+      // Default single-source policy removes older source downloads when another is active.
+      final prunedToOne = await manager.pruneOldSources(
+        mediaDir: tempDir.path,
+        keepVideoId: 'vidActive',
+      );
+      expect(prunedToOne, 1);
+      expect(reelFile.existsSync(), isTrue);
+      expect(activeSource.existsSync(), isTrue);
+      expect(recentSource.existsSync(), isFalse);
     },
   );
 
@@ -201,7 +228,7 @@ void main() {
 
       // Reuses existing cached file without calling downloadVideoStream
       expect(source.downloadCalls, 0);
-      expect(find.text('Using cached video (2.0 MB)'), findsOneWidget);
+      expect(find.text('Ready on phone (2.0 MB)'), findsOneWidget);
       expect(find.text('Re-download'), findsOneWidget);
 
       // Explicit Re-download deletes old source and downloads fresh
@@ -211,10 +238,63 @@ void main() {
 
       expect(storage.deleted, isTrue);
       expect(source.downloadCalls, 1);
-      expect(
-        find.text('Downloaded: /tmp/clipforge_media/cachedVid01.mp4'),
-        findsOneWidget,
+      expect(find.text('Saved on phone (cached)'), findsOneWidget);
+    },
+  );
+
+  test(
+    'DeviceMediaStorageManager segregates reels into projects by videoId and deletes projects',
+    () async {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'clipforge_proj_test_',
       );
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      const manager = DeviceMediaStorageManager();
+      await manager.saveProjectMetadata(
+        mediaDir: tempDir.path,
+        metadata: ProjectMetadata(
+          videoId: 'vidAlpha',
+          title: 'Alpha Podcast',
+          channelName: '@AlphaHost',
+          updatedAt: DateTime(2026, 11, 29, 10),
+        ),
+      );
+      await manager.saveProjectMetadata(
+        mediaDir: tempDir.path,
+        metadata: ProjectMetadata(
+          videoId: 'vidBeta',
+          title: 'Beta Keynote',
+          channelName: '@BetaDev',
+          updatedAt: DateTime(2026, 11, 29, 11),
+        ),
+      );
+
+      File(
+        '${tempDir.path}/reel_vidAlpha_0_20.mp4',
+      ).writeAsBytesSync(List.filled(64, 1));
+      File(
+        '${tempDir.path}/reel_vidAlpha_30_50.mp4',
+      ).writeAsBytesSync(List.filled(64, 2));
+      File(
+        '${tempDir.path}/reel_vidBeta_5_25.mp4',
+      ).writeAsBytesSync(List.filled(64, 3));
+
+      final projects = await manager.listVideoProjects(mediaDir: tempDir.path);
+      expect(projects, hasLength(2));
+      final alpha = projects.firstWhere((p) => p.videoId == 'vidAlpha');
+      expect(alpha.title, 'Alpha Podcast');
+      expect(alpha.channelName, '@AlphaHost');
+      expect(alpha.reels, hasLength(2));
+
+      await manager.deleteProject(mediaDir: tempDir.path, videoId: 'vidAlpha');
+      final remaining = await manager.listVideoProjects(mediaDir: tempDir.path);
+      expect(remaining, hasLength(1));
+      expect(remaining.single.videoId, 'vidBeta');
     },
   );
 }

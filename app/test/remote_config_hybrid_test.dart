@@ -315,36 +315,32 @@ void main() {
       );
 
       // Open local import dialog and verify mandatory creator credit validation.
-      await tester.tap(find.text('Pick Local Video (.mp4)'));
+      await tester.tap(find.text('Pick Video from Phone (.mp4)'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Choose Video (.mp4)'));
       await tester.pumpAndSettle();
       expect(
-        find.text(
-          'Enter a source / channel credit before importing a local video.',
-        ),
+        find.text('Enter a creator name before importing a video.'),
         findsOneWidget,
       );
 
       // Enter mandatory creator credit and pick local video + attach SRT captions.
       await tester.enterText(
-        find.widgetWithText(TextField, 'Source / Creator Credit (required)'),
+        find.widgetWithText(TextField, 'Creator Credit (required)'),
         '@NewsBook',
       );
       await tester.tap(find.text('Choose Video (.mp4)'));
       await tester.pumpAndSettle();
 
       expect(find.text('Credit: @NewsBook'), findsOneWidget);
-      expect(find.text('Manual Trim & Render'), findsOneWidget);
+      expect(find.text('Open Editor'), findsOneWidget);
 
-      await tester.ensureVisible(
-        find.text('Attach Local Captions (.srt / .vtt)'),
-      );
-      await tester.tap(find.text('Attach Local Captions (.srt / .vtt)'));
+      await tester.ensureVisible(find.text('Add Subtitles (.srt / .vtt)'));
+      await tester.tap(find.text('Add Subtitles (.srt / .vtt)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('1 caption cues'), findsOneWidget);
+      expect(find.text('1 caption lines ready'), findsOneWidget);
     },
   );
 }

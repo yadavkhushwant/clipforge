@@ -14,6 +14,9 @@ abstract class UserPreferences with _$UserPreferences {
     int? defaultClipLengthSeconds,
     @Default(true) bool defaultCaptionsEnabled,
     @Default('classicBold') String defaultCaptionStyle,
+    @Default('yellow') String defaultCaptionColor,
+    @Default('translucent') String defaultCaptionBg,
+    @Default('dark') String themeMode,
   }) = _UserPreferences;
 
   factory UserPreferences.fromJson(Map<String, dynamic> json) =>

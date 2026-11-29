@@ -70,6 +70,35 @@ class SlmDetector implements HighlightDetector {
   @override
   HighlightMode get mode => HighlightMode.slm;
 
+  /// True when the user has AI Deep Scan unlocked and a compatible model is
+  /// downloaded locally and ready to run immediately.
+  Future<bool> isReadyForSlmDetection() async {
+    try {
+      if (!await _isSlmEntitled()) {
+        return false;
+      }
+      final modelConfig = await _readModelConfig();
+      if (modelConfig == null) {
+        return false;
+      }
+      final modelsDir = await _resolveModelsDir();
+      final status = await _modelManager.inspectStatus(
+        config: modelConfig,
+        modelsDir: modelsDir,
+      );
+      return status.isRamCompatible &&
+          status.installState == SlmModelInstallState.installed;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Cancels any active AI scan immediately so callers can switch to Quick Scan.
+  Future<void> cancelActiveDetection() async {
+    _latestRunId++;
+    await _runtime.cancelActiveGeneration();
+  }
+
   @override
   Future<List<HighlightCandidate>> detect(HighlightDetectionInput input) async {
     final outcome = await detectWithOutcome(input);

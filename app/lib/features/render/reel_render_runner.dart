@@ -17,6 +17,15 @@ final savedReelsProvider = FutureProvider<List<SavedReelInfo>>((ref) async {
   return ref.watch(mediaStorageManagerProvider).listSavedReels(mediaDir: dir);
 });
 
+final savedProjectsProvider = FutureProvider<List<VideoProjectGroup>>((
+  ref,
+) async {
+  final dir = await ref.watch(ingestDirectoryResolverProvider)();
+  return ref
+      .watch(mediaStorageManagerProvider)
+      .listVideoProjects(mediaDir: dir);
+});
+
 final videoRendererProvider = Provider<VideoRenderer>(
   (ref) => FfmpegVideoRenderer(),
 );
@@ -63,6 +72,12 @@ Future<QuotaReserveResult> reserveSingleClipQuota(
     final reservation = await ref
         .read(apiClientProvider)
         .reserveQuota(idempotencyKey: jobKey, clipCount: 1);
+    ref
+        .read(remainingQuotaProvider.notifier)
+        .setRemaining(
+          reservation.remaining,
+          dailyLimit: reservation.dailyLimit,
+        );
     return QuotaReserveResult(
       reservationId: reservation.reservationId,
       remainingQuota: reservation.remaining,
@@ -85,6 +100,9 @@ RenderClipRequest buildRenderClipRequest(
   required List<CaptionCue> captions,
   required bool captionsEnabled,
   required CaptionStyle captionStyle,
+  CaptionColorPreset captionColor = CaptionColorPreset.yellow,
+  CaptionBackgroundPreset captionBackground =
+      CaptionBackgroundPreset.translucent,
 }) {
   final targetHeight =
       ref.read(entitlementProvider).value?.data.limits.maxResolution ?? 720;
@@ -99,6 +117,8 @@ RenderClipRequest buildRenderClipRequest(
     captions: captions,
     captionsEnabled: captionsEnabled,
     captionStyle: captionStyle,
+    captionColor: captionColor,
+    captionBackground: captionBackground,
     disabledHardwareEncoders:
         remoteRender?.disabledHardwareEncoders ?? const [],
     preferGblur: remoteRender?.preferGblur ?? false,
@@ -115,6 +135,11 @@ Future<({int? remainingQuota, String? infoMessage})> commitSingleClipQuota(
 ) async {
   try {
     final commit = await ref.read(apiClientProvider).commitQuota(reservationId);
+    if (ref.mounted) {
+      ref
+          .read(remainingQuotaProvider.notifier)
+          .setRemaining(commit.remaining, dailyLimit: commit.dailyLimit);
+    }
     unawaited(pruneSourceCacheSafely(ref, activeVideoId));
     return (remainingQuota: commit.remaining, infoMessage: null);
   } on ApiClientException catch (e) {
@@ -133,6 +158,11 @@ Future<int?> releaseSingleClipQuotaSafely(Ref ref, String reservationId) async {
     final released = await ref
         .read(apiClientProvider)
         .releaseQuota(reservationId);
+    if (ref.mounted) {
+      ref
+          .read(remainingQuotaProvider.notifier)
+          .setRemaining(released.remaining, dailyLimit: released.dailyLimit);
+    }
     return released.remaining;
   } catch (e) {
     AppLogger.warn(
@@ -144,7 +174,8 @@ Future<int?> releaseSingleClipQuotaSafely(Ref ref, String reservationId) async {
   }
 }
 
-/// Prunes older cached source videos while keeping rendered `reel_*.mp4` files.
+/// Prunes older cached source videos while keeping rendered `reel_*.mp4` files
+/// and project metadata sidecars.
 Future<void> pruneSourceCacheSafely(Ref ref, String activeVideoId) async {
   try {
     if (!ref.mounted) {
@@ -154,13 +185,30 @@ Future<void> pruneSourceCacheSafely(Ref ref, String activeVideoId) async {
     if (!ref.mounted) {
       return;
     }
-    await ref
-        .read(mediaStorageManagerProvider)
-        .pruneOldSources(mediaDir: dir, keepVideoId: activeVideoId);
+    final video = ref.read(ingestControllerProvider).selectedVideo;
+    final storage = ref.read(mediaStorageManagerProvider);
+    if (video != null && video.videoId == activeVideoId) {
+      await storage.saveProjectMetadata(
+        mediaDir: dir,
+        metadata: ProjectMetadata(
+          videoId: video.videoId,
+          title: video.title,
+          channelName: video.channelName,
+          durationSeconds: video.duration.inSeconds,
+          sourceType: video.channelId == 'local' ? 'local' : 'youtube',
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    if (!ref.mounted) {
+      return;
+    }
+    await storage.pruneOldSources(mediaDir: dir, keepVideoId: activeVideoId);
     if (!ref.mounted) {
       return;
     }
     ref.invalidate(savedReelsProvider);
+    ref.invalidate(savedProjectsProvider);
   } catch (e) {
     AppLogger.warn('Render', 'Source cache prune failed', e);
   }

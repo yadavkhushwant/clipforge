@@ -262,6 +262,24 @@ void main() {
       // Cue shifted by -10s -> starts at 0:00:01.00, ends at 0:00:04.00 with \kf tags
       expect(ass, contains('0:00:01.00,0:00:04.00,Captions'));
       expect(ass, contains(r'{\kf100}Hello {\kf200}world'));
+
+      final customAss = builder.build(
+        clipStart: Duration.zero,
+        clipEnd: const Duration(seconds: 12),
+        channelName: 'DesignCreator',
+        captionColor: CaptionColorPreset.cyan,
+        captionBackground: CaptionBackgroundPreset.violetPill,
+        captions: const [
+          CaptionCue(
+            start: Duration(seconds: 1),
+            end: Duration(seconds: 3),
+            text: 'Custom caption design',
+          ),
+        ],
+      );
+      expect(customAss, contains('&H00FFE500'));
+      expect(customAss, contains('&H388A386D'));
+      expect(customAss, contains('BorderStyle, Outline'));
     },
   );
 
@@ -360,13 +378,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1080p • 9:16 Blur Reframe'), findsOneWidget);
+      expect(find.text('1080p • 9:16'), findsOneWidget);
       expect(find.text('Credit: OpenSourceChannel (Locked)'), findsOneWidget);
-      expect(find.text('Manual Trim: 0:10.0 → 0:30.0 (20s)'), findsOneWidget);
+      expect(find.text('0:10.0 → 0:30.0'), findsOneWidget);
+      expect(find.text('20s clip'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Start +0.5s'));
       await tester.tap(find.text('Start +0.5s'));
       await tester.pump();
-      expect(find.text('Manual Trim: 0:10.5 → 0:30.0 (19s)'), findsOneWidget);
+      expect(find.text('0:10.5 → 0:30.0'), findsOneWidget);
+      expect(find.text('19s clip'), findsOneWidget);
 
       final renderBtn = find.text('Render 1080p Reel');
       await tester.ensureVisible(renderBtn);

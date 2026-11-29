@@ -125,6 +125,28 @@ class ClipForgeApiClient {
     }
   }
 
+  Future<QuotaStatusDto?> getQuotaStatus() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>('/v1/quota/status');
+      final payload = response.data;
+      if (payload == null) {
+        return null;
+      }
+      return QuotaStatusDto.fromJson(payload);
+    } on DioException catch (e) {
+      if (_isOfflineOrTimeout(e) || e.response?.statusCode == 404) {
+        return null;
+      }
+      AppLogger.warn(
+        'ApiClient',
+        'Quota status check failed (${e.response?.statusCode ?? e.type.name})',
+      );
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<QuotaReserveDto> reserveQuota({
     required String idempotencyKey,
     int clipCount = 1,

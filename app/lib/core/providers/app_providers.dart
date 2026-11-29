@@ -125,6 +125,8 @@ class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
     bool updateClipLength = false,
     bool? defaultCaptionsEnabled,
     String? defaultCaptionStyle,
+    String? defaultCaptionColor,
+    String? defaultCaptionBg,
   }) async {
     final user = ref.read(authRepositoryProvider).currentUser;
     final current = state.value ?? const UserPreferences();
@@ -138,7 +140,21 @@ class UserPreferencesNotifier extends AsyncNotifier<UserPreferences> {
       defaultCaptionsEnabled:
           defaultCaptionsEnabled ?? current.defaultCaptionsEnabled,
       defaultCaptionStyle: defaultCaptionStyle ?? current.defaultCaptionStyle,
+      defaultCaptionColor: defaultCaptionColor ?? current.defaultCaptionColor,
+      defaultCaptionBg: defaultCaptionBg ?? current.defaultCaptionBg,
     );
+    state = AsyncData(updated);
+    if (user != null) {
+      await ref
+          .read(offlineCacheRepositoryProvider)
+          .savePreferences(user.id, updated);
+    }
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    final user = ref.read(authRepositoryProvider).currentUser;
+    final current = state.value ?? const UserPreferences();
+    final updated = current.copyWith(themeMode: mode);
     state = AsyncData(updated);
     if (user != null) {
       await ref
@@ -202,4 +218,69 @@ class EntitlementNotifier extends AsyncNotifier<CachedResult<EntitlementDto>?> {
 final entitlementProvider =
     AsyncNotifierProvider<EntitlementNotifier, CachedResult<EntitlementDto>?>(
       EntitlementNotifier.new,
+    );
+
+class QuotaSummary {
+  const QuotaSummary({required this.remaining, required this.dailyLimit});
+
+  final int remaining;
+  final int dailyLimit;
+}
+
+class RemainingQuotaNotifier extends AsyncNotifier<QuotaSummary?> {
+  @override
+  Future<QuotaSummary?> build() async {
+    final user = await ref.watch(authUserProvider.future);
+    if (user == null) {
+      return null;
+    }
+    final status = await ref.read(apiClientProvider).getQuotaStatus();
+    if (status != null) {
+      return QuotaSummary(
+        remaining: status.remaining,
+        dailyLimit: status.dailyLimit,
+      );
+    }
+    final ent = ref.watch(entitlementProvider).value?.data;
+    if (ent != null) {
+      return QuotaSummary(
+        remaining: ent.limits.dailyRenderLimit,
+        dailyLimit: ent.limits.dailyRenderLimit,
+      );
+    }
+    return null;
+  }
+
+  void setRemaining(int remaining, {int? dailyLimit}) {
+    final currentLimit =
+        dailyLimit ??
+        state.value?.dailyLimit ??
+        ref.read(entitlementProvider).value?.data.limits.dailyRenderLimit ??
+        remaining;
+    state = AsyncData(
+      QuotaSummary(remaining: remaining, dailyLimit: currentLimit),
+    );
+  }
+
+  Future<void> refresh() async {
+    final user = ref.read(authRepositoryProvider).currentUser;
+    if (user == null) {
+      state = const AsyncData(null);
+      return;
+    }
+    final status = await ref.read(apiClientProvider).getQuotaStatus();
+    if (status != null) {
+      state = AsyncData(
+        QuotaSummary(
+          remaining: status.remaining,
+          dailyLimit: status.dailyLimit,
+        ),
+      );
+    }
+  }
+}
+
+final remainingQuotaProvider =
+    AsyncNotifierProvider<RemainingQuotaNotifier, QuotaSummary?>(
+      RemainingQuotaNotifier.new,
     );

@@ -69,6 +69,7 @@ class SlmModelManager {
   Future<SlmModelStatus> inspectStatus({
     required SlmModelConfigDto config,
     required String modelsDir,
+    bool verifySha256 = true,
   }) async {
     final modelPath = resolveModelPath(modelsDir, config);
     final ramMb = await _capabilityChecker.getTotalRamMb();
@@ -77,9 +78,15 @@ class SlmModelManager {
     final file = File(modelPath);
     if (await file.exists()) {
       final size = await file.length();
-      final verified = await verifyChecksum(file, config.sha256);
+      final sizeLooksComplete =
+          config.sizeBytes <= 0 || size == config.sizeBytes;
+      final verified = verifySha256
+          ? await verifyChecksum(file, config.sha256)
+          : sizeLooksComplete;
       if (!verified) {
-        await file.delete();
+        if (verifySha256) {
+          await file.delete();
+        }
       } else {
         return SlmModelStatus(
           installState: ramOk
@@ -89,7 +96,7 @@ class SlmModelManager {
           version: config.version,
           deviceRamMb: ramMb,
           minRamMb: config.minRamMb,
-          checksumVerified: true,
+          checksumVerified: verifySha256 || sizeLooksComplete,
           downloadedBytes: size,
         );
       }

@@ -9,5 +9,8 @@ abstract class SlmRuntime {
     required String userPrompt,
   });
 
+  /// Requests immediate cancellation of any active generation without blocking.
+  Future<void> cancelActiveGeneration();
+
   Future<void> dispose();
 }

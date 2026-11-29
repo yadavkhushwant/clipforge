@@ -80,12 +80,48 @@ class _FakeStorageWithReels implements MediaStorageManager {
   }) async {}
 
   @override
+  Future<void> saveProjectMetadata({
+    required String mediaDir,
+    required ProjectMetadata metadata,
+  }) async {}
+
+  @override
   Future<List<SavedReelInfo>> listSavedReels({
     required String mediaDir,
   }) async => reels;
 
   @override
+  Future<List<VideoProjectGroup>> listVideoProjects({
+    required String mediaDir,
+  }) async {
+    final grouped = <String, List<SavedReelInfo>>{};
+    for (final reel in reels) {
+      final id = reel.videoId.isNotEmpty
+          ? reel.videoId
+          : extractVideoIdFromReelName(reel.name);
+      grouped.putIfAbsent(id, () => []).add(reel);
+    }
+    return [
+      for (final entry in grouped.entries)
+        VideoProjectGroup(
+          videoId: entry.key,
+          title: 'Project ${entry.key}',
+          channelName: 'Creator',
+          reels: entry.value,
+          totalSizeBytes: entry.value.fold<int>(0, (s, r) => s + r.sizeBytes),
+          latestModifiedAt: entry.value.first.modifiedAt,
+        ),
+    ];
+  }
+
+  @override
   Future<void> deleteSavedReel(String path) async {}
+
+  @override
+  Future<void> deleteProject({
+    required String mediaDir,
+    required String videoId,
+  }) async {}
 
   @override
   Future<int> pruneOldSources({
@@ -231,7 +267,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Source Trim Preview'), findsOneWidget);
+      expect(find.text('9:16 Studio Stage'), findsOneWidget);
       expect(
         find.text('TRIM_PLAYER file=/tmp/local_1.mp4 start=0 end=20'),
         findsOneWidget,
@@ -240,12 +276,13 @@ void main() {
   );
 
   testWidgets(
-    'HomeScreen lists Trimmed Reels and opens in-app 9:16 video player',
+    'HomeScreen lists projects by video and opens project sheet to play 9:16 reel',
     (tester) async {
       final savedReels = [
         SavedReelInfo(
           path: '/tmp/clipforge_media/reel_vid1_5_25.mp4',
           name: 'reel_vid1_5_25.mp4',
+          videoId: 'vid1',
           sizeBytes: 3 * 1024 * 1024,
           modifiedAt: DateTime(2026, 11, 28),
         ),
@@ -284,10 +321,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Trimmed Reels'), findsOneWidget);
-      expect(find.text('reel_vid1_5_25.mp4'), findsOneWidget);
+      expect(find.text('Your Projects'), findsOneWidget);
+      expect(find.text('Project vid1'), findsOneWidget);
 
-      await tester.tap(find.text('reel_vid1_5_25.mp4'));
+      await tester.ensureVisible(find.text('Project vid1'));
+      await tester.tap(find.text('Project vid1'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Reel #1'), findsOneWidget);
+      await tester.tap(find.text('Reel #1'));
       await tester.pumpAndSettle();
 
       expect(

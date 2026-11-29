@@ -264,15 +264,13 @@ Second line here
       );
       await tester.pumpAndSettle();
 
-      // Toggle Creative Commons filter and search by keyword
-      await tester.tap(find.text('Creative Commons only'));
-      await tester.pump();
-
+      // Search by keyword (no Creative Commons toggle)
+      expect(find.text('Creative Commons only'), findsNothing);
       await tester.enterText(find.byType(TextField), 'flutter coding');
       await tester.tap(find.byIcon(Icons.search));
       await tester.pumpAndSettle();
 
-      expect(fakeSource.lastCreativeCommonsFilter, isTrue);
+      expect(fakeSource.lastCreativeCommonsFilter, isFalse);
       expect(find.text('Creative Coding Talk'), findsOneWidget);
 
       // Select video from search results
@@ -280,12 +278,12 @@ Second line here
       await tester.pumpAndSettle();
 
       expect(find.text('Credit: OpenSourceChannel'), findsOneWidget);
-      expect(find.text('Creative Commons'), findsOneWidget);
-      expect(find.text('1 caption cues'), findsOneWidget);
+      expect(find.text('Creative Commons'), findsNothing);
+      expect(find.text('1 caption lines ready'), findsOneWidget);
 
       // Pause on first download, then resume to complete
       fakeSource.pauseMidwayOnFirstDownload = true;
-      final downloadBtn = find.text('Download on Device');
+      final downloadBtn = find.text('Download Video');
       await tester.ensureVisible(downloadBtn);
       await tester.tap(downloadBtn);
       await tester.pumpAndSettle();
@@ -298,10 +296,7 @@ Second line here
       await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Downloaded: /tmp/clipforge_media/dQw4w9WgXcQ.mp4'),
-        findsOneWidget,
-      );
+      expect(find.text('Saved on phone (cached)'), findsOneWidget);
 
       // Extractor failure surfaces clear user message
       fakeSource.nextFailure = const IngestFailure(

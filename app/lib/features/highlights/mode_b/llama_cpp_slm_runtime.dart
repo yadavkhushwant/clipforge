@@ -26,6 +26,7 @@ class LlamaCppSlmRuntime implements SlmRuntime {
   LlamaEngine? _engine;
   String? _loadedModelPath;
   Future<void> _serialLock = Future<void>.value();
+  bool _cancelRequested = false;
 
   Future<T> _synchronized<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -133,7 +134,11 @@ class LlamaCppSlmRuntime implements SlmRuntime {
     );
 
     try {
+      _cancelRequested = false;
       final completion = await pendingCompletion.timeout(generationTimeout);
+      if (_cancelRequested) {
+        throw StateError('AI scan cancelled by user.');
+      }
       final output = completion.text.trim();
       sw.stop();
       final usage = completion.usage;
@@ -181,6 +186,16 @@ class LlamaCppSlmRuntime implements SlmRuntime {
       rethrow;
     }
   });
+
+  @override
+  Future<void> cancelActiveGeneration() async {
+    _cancelRequested = true;
+    final engine = _engine;
+    if (engine != null && engine.isReady) {
+      AppLogger.info('SlmRuntime', 'Cancelling active AI scan generation.');
+      engine.cancelGeneration();
+    }
+  }
 
   @override
   Future<void> dispose() => _synchronized(() async {

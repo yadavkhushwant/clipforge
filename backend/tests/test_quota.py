@@ -200,3 +200,37 @@ async def test_release_quota_restores_remaining_and_is_idempotent(
         json={"reservation_id": res_id},
     )
     assert commit_after.status_code == 409
+
+
+async def test_quota_status_reports_remaining_and_used(
+    client: AsyncClient, test_settings: Settings
+) -> None:
+    user_id = uuid.uuid4()
+    headers = auth_headers(user_id, test_settings)
+
+    initial = await client.get("/v1/quota/status", headers=headers)
+    assert initial.status_code == 200
+    assert initial.json() == {
+        "daily_limit": 3,
+        "used_count": 0,
+        "reserved_count": 0,
+        "remaining": 3,
+    }
+
+    res = await client.post(
+        "/v1/quota/reserve",
+        headers=headers,
+        json={"idempotency_key": "status-job-1", "clip_count": 1},
+    )
+    assert res.status_code == 200
+    commit = await client.post(
+        "/v1/quota/commit",
+        headers=headers,
+        json={"reservation_id": res.json()["reservation_id"]},
+    )
+    assert commit.status_code == 200
+
+    after = await client.get("/v1/quota/status", headers=headers)
+    assert after.status_code == 200
+    assert after.json()["used_count"] == 1
+    assert after.json()["remaining"] == 2

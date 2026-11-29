@@ -1,6 +1,48 @@
+import 'dart:convert';
 import 'dart:io';
 
 import '../../core/logging/app_logger.dart';
+
+/// Metadata persisted beside cached/exported media (`project_<videoId>.json`).
+class ProjectMetadata {
+  const ProjectMetadata({
+    required this.videoId,
+    required this.title,
+    required this.channelName,
+    this.durationSeconds = 0,
+    this.sourceType = 'youtube',
+    required this.updatedAt,
+  });
+
+  final String videoId;
+  final String title;
+  final String channelName;
+  final int durationSeconds;
+  final String sourceType;
+  final DateTime updatedAt;
+
+  Map<String, dynamic> toJson() => {
+    'video_id': videoId,
+    'title': title,
+    'channel_name': channelName,
+    'duration_seconds': durationSeconds,
+    'source_type': sourceType,
+    'updated_at': updatedAt.toIso8601String(),
+  };
+
+  factory ProjectMetadata.fromJson(Map<String, dynamic> json) {
+    return ProjectMetadata(
+      videoId: (json['video_id'] as String? ?? '').trim(),
+      title: (json['title'] as String? ?? '').trim(),
+      channelName: (json['channel_name'] as String? ?? '').trim(),
+      durationSeconds: (json['duration_seconds'] as num?)?.toInt() ?? 0,
+      sourceType: (json['source_type'] as String? ?? 'youtube').trim(),
+      updatedAt:
+          DateTime.tryParse(json['updated_at'] as String? ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+}
 
 /// Metadata for an already-downloaded source video found in app cache.
 class CachedSourceInfo {
@@ -22,16 +64,46 @@ class SavedReelInfo {
     required this.name,
     required this.sizeBytes,
     required this.modifiedAt,
+    this.videoId = '',
   });
 
   final String path;
   final String name;
   final int sizeBytes;
   final DateTime modifiedAt;
+  final String videoId;
 }
 
-/// Abstract interface for inspecting cached source videos and auto-pruning
-/// temporary/stale files while preserving rendered reels (`reel_*.mp4`).
+/// Exported reels grouped by their imported source video (project).
+class VideoProjectGroup {
+  const VideoProjectGroup({
+    required this.videoId,
+    required this.title,
+    required this.channelName,
+    required this.reels,
+    required this.totalSizeBytes,
+    required this.latestModifiedAt,
+  });
+
+  final String videoId;
+  final String title;
+  final String channelName;
+  final List<SavedReelInfo> reels;
+  final int totalSizeBytes;
+  final DateTime latestModifiedAt;
+}
+
+/// Extracts the `<videoId>` from filenames like `reel_<videoId>_5_25[_c1].mp4`.
+String extractVideoIdFromReelName(String fileName) {
+  final m = RegExp(r'^reel_(.+?)_\d+_\d+(?:_c\d+)?\.mp4$').firstMatch(fileName);
+  if (m != null) {
+    return m.group(1) ?? 'other';
+  }
+  return 'other';
+}
+
+/// Abstract interface for inspecting cached source videos, grouping reels by
+/// project, and pruning temporary files while preserving rendered reels.
 abstract class MediaStorageManager {
   Future<CachedSourceInfo?> findCachedSource({
     required String mediaDir,
@@ -43,14 +115,26 @@ abstract class MediaStorageManager {
     required String videoId,
   });
 
+  Future<void> saveProjectMetadata({
+    required String mediaDir,
+    required ProjectMetadata metadata,
+  });
+
   Future<List<SavedReelInfo>> listSavedReels({required String mediaDir});
 
+  Future<List<VideoProjectGroup>> listVideoProjects({required String mediaDir});
+
   Future<void> deleteSavedReel(String path);
+
+  Future<void> deleteProject({
+    required String mediaDir,
+    required String videoId,
+  });
 
   Future<int> pruneOldSources({
     required String mediaDir,
     String? keepVideoId,
-    int maxCachedSources = 2,
+    int maxCachedSources = 1,
     Duration maxAge = const Duration(hours: 24),
   });
 }
@@ -97,6 +181,26 @@ class DeviceMediaStorageManager implements MediaStorageManager {
   }
 
   @override
+  Future<void> saveProjectMetadata({
+    required String mediaDir,
+    required ProjectMetadata metadata,
+  }) async {
+    if (metadata.videoId.trim().isEmpty) {
+      return;
+    }
+    try {
+      final dir = Directory(mediaDir);
+      if (!dir.existsSync()) {
+        dir.createSync(recursive: true);
+      }
+      final file = File('$mediaDir/project_${metadata.videoId}.json');
+      file.writeAsStringSync(jsonEncode(metadata.toJson()));
+    } catch (e) {
+      AppLogger.warn('MediaStorage', 'Failed saving project metadata', e);
+    }
+  }
+
+  @override
   Future<List<SavedReelInfo>> listSavedReels({required String mediaDir}) async {
     final dir = Directory(mediaDir);
     if (!dir.existsSync()) {
@@ -119,6 +223,7 @@ class DeviceMediaStorageManager implements MediaStorageManager {
               name: name,
               sizeBytes: stat.size,
               modifiedAt: stat.modified,
+              videoId: extractVideoIdFromReelName(name),
             ),
           );
         }
@@ -126,6 +231,71 @@ class DeviceMediaStorageManager implements MediaStorageManager {
     }
     reels.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
     return reels;
+  }
+
+  @override
+  Future<List<VideoProjectGroup>> listVideoProjects({
+    required String mediaDir,
+  }) async {
+    final reels = await listSavedReels(mediaDir: mediaDir);
+    if (reels.isEmpty) {
+      return const [];
+    }
+
+    final metaById = <String, ProjectMetadata>{};
+    final dir = Directory(mediaDir);
+    if (dir.existsSync()) {
+      for (final entity in dir.listSync(followLinks: false)) {
+        if (entity is! File) {
+          continue;
+        }
+        final name = _basename(entity.path);
+        if (name.startsWith('project_') && name.endsWith('.json')) {
+          try {
+            final parsed = ProjectMetadata.fromJson(
+              jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>,
+            );
+            if (parsed.videoId.isNotEmpty) {
+              metaById[parsed.videoId] = parsed;
+            }
+          } catch (_) {
+            // Ignore corrupt sidecar files gracefully.
+          }
+        }
+      }
+    }
+
+    final grouped = <String, List<SavedReelInfo>>{};
+    for (final reel in reels) {
+      final key = reel.videoId.isNotEmpty
+          ? reel.videoId
+          : extractVideoIdFromReelName(reel.name);
+      grouped.putIfAbsent(key, () => []).add(reel);
+    }
+
+    final projects = <VideoProjectGroup>[];
+    for (final entry in grouped.entries) {
+      final list = entry.value
+        ..sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+      final meta = metaById[entry.key];
+      final totalBytes = list.fold<int>(0, (sum, r) => sum + r.sizeBytes);
+      projects.add(
+        VideoProjectGroup(
+          videoId: entry.key,
+          title: (meta?.title.isNotEmpty == true)
+              ? meta!.title
+              : 'Video Project (${entry.key})',
+          channelName: (meta?.channelName.isNotEmpty == true)
+              ? meta!.channelName
+              : 'Creator Credit Attached',
+          reels: List<SavedReelInfo>.unmodifiable(list),
+          totalSizeBytes: totalBytes,
+          latestModifiedAt: list.first.modifiedAt,
+        ),
+      );
+    }
+    projects.sort((a, b) => b.latestModifiedAt.compareTo(a.latestModifiedAt));
+    return projects;
   }
 
   @override
@@ -137,10 +307,28 @@ class DeviceMediaStorageManager implements MediaStorageManager {
   }
 
   @override
+  Future<void> deleteProject({
+    required String mediaDir,
+    required String videoId,
+  }) async {
+    final reels = await listSavedReels(mediaDir: mediaDir);
+    for (final reel in reels) {
+      final id = reel.videoId.isNotEmpty
+          ? reel.videoId
+          : extractVideoIdFromReelName(reel.name);
+      if (id == videoId) {
+        _tryDeleteSync(File(reel.path));
+      }
+    }
+    await deleteSourceFiles(mediaDir: mediaDir, videoId: videoId);
+    _tryDeleteSync(File('$mediaDir/project_$videoId.json'));
+  }
+
+  @override
   Future<int> pruneOldSources({
     required String mediaDir,
     String? keepVideoId,
-    int maxCachedSources = 2,
+    int maxCachedSources = 1,
     Duration maxAge = const Duration(hours: 24),
   }) async {
     final dir = Directory(mediaDir);
@@ -162,16 +350,15 @@ class DeviceMediaStorageManager implements MediaStorageManager {
       }
       final name = _basename(entity.path);
 
-      // Clean up orphaned ASS subtitle / render scratch files first
-      // (a render `.part.mp4` also starts with `reel_` and ends with `.mp4`).
       if (name.endsWith('.captions.ass') || name.endsWith('.part.mp4')) {
         _tryDeleteSync(entity);
         deletedCount++;
         continue;
       }
 
-      // Never delete rendered or exported reels (`reel_*.mp4`).
-      if (name.startsWith('reel_') && name.endsWith('.mp4')) {
+      // Preserve rendered reels and project metadata sidecars.
+      if ((name.startsWith('reel_') && name.endsWith('.mp4')) ||
+          (name.startsWith('project_') && name.endsWith('.json'))) {
         continue;
       }
 
@@ -201,7 +388,6 @@ class DeviceMediaStorageManager implements MediaStorageManager {
       }
     }
 
-    // Enforce LRU cap for non-active cached source videos.
     final allowedOthers = keepFileName != null
         ? (maxCachedSources - 1).clamp(0, maxCachedSources)
         : maxCachedSources;

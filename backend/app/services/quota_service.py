@@ -9,7 +9,12 @@ from app.core.config import Settings
 from app.core.logging_config import get_logger
 from app.core.time_utils import ensure_utc, utc_now
 from app.db.models import QuotaReservation, UsageDaily
-from app.schemas.v1 import QuotaCommitResponse, QuotaReleaseResponse, QuotaReserveResponse
+from app.schemas.v1 import (
+    QuotaCommitResponse,
+    QuotaReleaseResponse,
+    QuotaReserveResponse,
+    QuotaStatusResponse,
+)
 from app.services.entitlement_service import resolve_user_limits
 
 logger = get_logger("clipforge.quota")
@@ -281,6 +286,29 @@ async def release_quota(
     return QuotaReleaseResponse(
         reservation_id=reservation.id,
         status=status_out,  # type: ignore[arg-type]
+        daily_limit=limits.daily_render_limit,
+        used_count=usage.committed_count,
+        reserved_count=usage.reserved_count,
+        remaining=remaining,
+    )
+
+
+async def get_quota_status(
+    *,
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    email: str | None,
+    settings: Settings,
+) -> QuotaStatusResponse:
+    """Return today's remaining render quota without creating a reservation."""
+    now = utc_now()
+    _, _, _, limits = await resolve_user_limits(session, user_id, settings, email=email)
+    usage = await _get_or_create_usage_daily(session, user_id, now.date())
+    await _expire_stale_reservations(session, user_id, usage, now)
+    await session.commit()
+
+    remaining = max(0, limits.daily_render_limit - usage.committed_count - usage.reserved_count)
+    return QuotaStatusResponse(
         daily_limit=limits.daily_render_limit,
         used_count=usage.committed_count,
         reserved_count=usage.reserved_count,

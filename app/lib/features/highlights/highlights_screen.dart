@@ -7,6 +7,7 @@ import '../../core/interfaces/video_renderer.dart';
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/widgets/quota_status_badge.dart';
 import '../ingest/ingest_controller.dart';
 import '../render/clip_video_player.dart';
 import '../settings/studio_defaults_sheet.dart';
@@ -31,7 +32,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
       _hooksController.text = ref
           .read(highlightsControllerProvider)
           .customHooksRaw;
-      await notifier.detectFromCurrentIngest();
+      await notifier.initForCurrentVideo();
     });
   }
 
@@ -52,17 +53,22 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
     final controller = ref.read(highlightsControllerProvider.notifier);
     final theme = Theme.of(context);
     final busy = state.isDetecting || state.isBatchRendering;
+    final canSwitchToQuickMidAi =
+        state.isDetecting &&
+        !state.isBatchRendering &&
+        state.requestedMode == HighlightMode.slm;
 
     final modeLabel = state.effectiveMode == HighlightMode.slm
-        ? 'Mode B: Local GGUF SLM'
-        : 'Mode A: Algorithmic';
+        ? 'AI Deep Scan'
+        : 'Quick Scan';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Highlights ($modeLabel)'),
+        title: Text('Suggested Clips • $modeLabel'),
         actions: [
+          const QuotaStatusBadge(),
           IconButton(
-            tooltip: 'Re-run detection',
+            tooltip: 'Re-scan video',
             onPressed: busy ? null : () => controller.detectFromCurrentIngest(),
             icon: const Icon(Icons.refresh),
           ),
@@ -95,7 +101,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               ),
             const SizedBox(height: 10),
             StudioDefaultsSummaryCard(
-              title: 'Generation Settings',
+              title: 'Reel Presets',
               enabled: !busy,
               onChanged: () => controller.syncWithStudioDefaults(rerun: true),
             ),
@@ -104,21 +110,29 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               segments: [
                 const ButtonSegment<HighlightMode>(
                   value: HighlightMode.algorithmic,
-                  label: Text('Mode A (Algorithmic)'),
-                  icon: Icon(Icons.graphic_eq),
+                  label: Text('Quick Scan'),
+                  icon: Icon(Icons.bolt),
                 ),
                 ButtonSegment<HighlightMode>(
                   value: HighlightMode.slm,
                   label: Text(
-                    slmUnlocked ? 'Mode B (GGUF SLM)' : 'Mode B (Pro)',
+                    slmUnlocked ? 'AI Deep Scan' : 'AI Deep Scan (Pro)',
                   ),
-                  icon: Icon(slmUnlocked ? Icons.memory : Icons.lock_outline),
+                  icon: Icon(
+                    slmUnlocked ? Icons.auto_awesome : Icons.lock_outline,
+                  ),
                 ),
               ],
               selected: {state.requestedMode},
-              onSelectionChanged: busy
+              onSelectionChanged: (busy && !canSwitchToQuickMidAi)
                   ? null
-                  : (selection) => controller.setMode(selection.first),
+                  : (selection) {
+                      final next = selection.first;
+                      if (canSwitchToQuickMidAi && next == HighlightMode.slm) {
+                        return;
+                      }
+                      controller.setMode(next);
+                    },
             ),
             const SizedBox(height: 12),
             Card(
@@ -128,7 +142,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Clip Length & Custom Hooks',
+                      'Clip Length & Focus Topics',
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -171,9 +185,9 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                                 .applyCustomOptions(customHooksRaw: value),
                             decoration: const InputDecoration(
                               isDense: true,
-                              labelText:
-                                  'Custom hook words / phrases (optional)',
-                              hintText: 'e.g. shadow economy, tariff, mistake',
+                              labelText: 'Focus topics or keywords (optional)',
+                              hintText:
+                                  'e.g. tariff, mistake, behind the scenes',
                             ),
                           ),
                         ),
@@ -214,13 +228,35 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               ),
             ],
             if (state.isDetecting) ...[
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
-              Text(
-                state.requestedMode == HighlightMode.slm
-                    ? 'Running local GGUF model on transcript chunks...'
-                    : 'Analyzing captions and energy timeline in isolate...',
+              const SizedBox(height: 14),
+              Card(
+                color: theme.colorScheme.surfaceContainerLow,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const LinearProgressIndicator(),
+                      const SizedBox(height: 10),
+                      Text(
+                        state.requestedMode == HighlightMode.slm
+                            ? 'AI Deep Scan is analyzing key moments on device...'
+                            : 'Quick Scan is finding top moments on device...',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (canSwitchToQuickMidAi) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: controller.cancelAiAndRunQuickScan,
+                          icon: const Icon(Icons.bolt),
+                          label: const Text('Switch to Quick Scan'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ],
             if (state.errorMessage != null) ...[
@@ -254,7 +290,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               const SizedBox(height: 24),
               const Center(
                 child: Text(
-                  'No highlight windows found. Ensure captions or video duration are loaded.',
+                  'No clip suggestions yet. Make sure captions or video duration finished loading.',
                 ),
               ),
             ],
@@ -341,7 +377,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Generating Reel ${state.batchCurrentClip} of ${state.batchTotalClips}',
+                              'Exporting Reel ${state.batchCurrentClip} of ${state.batchTotalClips}',
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -413,9 +449,9 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                               label: const Text('Preview Exported Reels'),
                             ),
                             OutlinedButton.icon(
-                              onPressed: () => context.push('/vault'),
-                              icon: const Icon(Icons.video_library_outlined),
-                              label: const Text('Open Vault'),
+                              onPressed: () => context.go('/home'),
+                              icon: const Icon(Icons.video_collection_outlined),
+                              label: const Text('View in Projects'),
                             ),
                           ],
                         ),
@@ -436,9 +472,9 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   'Generate & Export ${state.checkedCount} Reel${state.checkedCount == 1 ? '' : 's'}',
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
-                '1 batch (up to 5 reels) uses 1 daily quota',
+                '1 batch (up to 5 reels) uses 1 daily export',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -449,7 +485,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                 OutlinedButton.icon(
                   onPressed: () => context.push('/trim-render'),
                   icon: const Icon(Icons.content_cut),
-                  label: const Text('Trim & Render Selected Clip'),
+                  label: const Text('Open Selected Clip in Editor'),
                 ),
               ],
             ],
@@ -518,7 +554,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Text(
-                          'Download the source video on the Home / Ingest step to play live video preview.',
+                          'Download the source video on the import screen to watch a live preview.',
                         ),
                       ),
                     const SizedBox(height: 10),
@@ -586,7 +622,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   Navigator.of(dialogContext).pop();
                   onEditInStudio();
                 },
-                child: const Text('Edit in Studio'),
+                child: const Text('Studio Edit'),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
@@ -843,7 +879,7 @@ class _CandidateCard extends StatelessWidget {
                         TextButton.icon(
                           onPressed: busy ? null : onEditInStudio,
                           icon: const Icon(Icons.tune, size: 18),
-                          label: const Text('Edit'),
+                          label: const Text('Studio Edit'),
                         ),
                       ],
                     ),

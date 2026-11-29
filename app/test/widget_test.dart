@@ -96,7 +96,7 @@ void main() {
       await tester.tap(continueFinder);
       await tester.pumpAndSettle();
 
-      expect(find.text('Ready to create vertical reels'), findsOneWidget);
+      expect(find.text('Turn any video into vertical reels'), findsOneWidget);
       final savedPrefs = await cache.loadPreferences('user-1');
       expect(savedPrefs.rightsConfirmed, isTrue);
     },
@@ -149,7 +149,11 @@ void main() {
   testWidgets(
     'settings screen shows tier, updates CC preference, and signs out',
     (tester) async {
-      const user = AuthUser(id: 'user-pro', email: 'pro@example.com');
+      const user = AuthUser(
+        id: 'user-pro',
+        email: 'pro@example.com',
+        displayName: 'Pro Creator',
+      );
       final authRepo = FakeAuthRepository(
         initialUser: user,
         accessToken: 'jwt',
@@ -189,20 +193,21 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('PRO • 1080p'), findsOneWidget);
+      expect(find.text('50/50 left'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
 
+      expect(find.text('Pro Creator'), findsOneWidget);
       expect(find.text('pro@example.com'), findsOneWidget);
-      expect(find.text('Tier: PRO'), findsOneWidget);
-      expect(find.text('Local SLM mode: Unlocked'), findsOneWidget);
+      expect(find.text('Plan: PRO'), findsOneWidget);
+      expect(find.text('AI Deep Scan: Included'), findsOneWidget);
+      expect(find.textContaining('Creative Commons'), findsNothing);
 
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.ensureVisible(find.text('Light'));
+      await tester.tap(find.text('Light'));
       await tester.pumpAndSettle();
-      expect(
-        (await cache.loadPreferences(user.id)).creativeCommonsOnlyDefault,
-        isTrue,
-      );
+      expect((await cache.loadPreferences(user.id)).themeMode, 'light');
 
       final signOutFinder = find.text('Sign Out');
       await tester.scrollUntilVisible(signOutFinder, 150);

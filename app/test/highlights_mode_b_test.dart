@@ -6,14 +6,23 @@ import 'package:clipforge/core/interfaces/highlight_detector.dart';
 import 'package:clipforge/core/interfaces/slm_runtime.dart';
 import 'package:clipforge/core/interfaces/youtube_source.dart';
 import 'package:clipforge/core/models/remote_config_dto.dart';
+import 'package:clipforge/core/models/user_preferences.dart';
+import 'package:clipforge/core/network/api_client.dart';
+import 'package:clipforge/core/providers/app_providers.dart';
+import 'package:clipforge/core/storage/offline_cache_repository.dart';
+import 'package:clipforge/features/auth/auth_repository.dart';
 import 'package:clipforge/features/highlights/mode_b/device_capability_checker.dart';
 import 'package:clipforge/features/highlights/mode_b/slm_detector.dart';
 import 'package:clipforge/features/highlights/mode_b/slm_highlight_schema.dart';
 import 'package:clipforge/features/highlights/mode_b/slm_model_manager.dart';
+import 'package:clipforge/features/highlights/mode_b/slm_providers.dart';
 import 'package:clipforge/features/highlights/mode_b/transcript_chunker.dart';
 import 'package:clipforge/features/ingest/resumable_downloader.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
 
 class FakeCapabilityChecker implements DeviceCapabilityChecker {
   FakeCapabilityChecker({
@@ -37,6 +46,7 @@ class FakeSlmRuntime implements SlmRuntime {
   String nextResponse = '';
   final List<String> queuedResponses = [];
   int generateCalls = 0;
+  int cancelCalls = 0;
   Object? nextError;
 
   @override
@@ -61,6 +71,11 @@ class FakeSlmRuntime implements SlmRuntime {
       return queuedResponses.removeAt(0);
     }
     return nextResponse;
+  }
+
+  @override
+  Future<void> cancelActiveGeneration() async {
+    cancelCalls += 1;
   }
 
   @override
@@ -648,6 +663,170 @@ Here is the JSON:
       expect(chunks.first.formattedLines, contains('[0-'));
     },
   );
+
+  test(
+    'SlmDetector reports AI readiness when installed & cancels active runtime generation',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('slm_ready_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final bytes = utf8.encode('VALID-WEIGHTS');
+      final config = SlmModelConfigDto(
+        version: 'v1',
+        url: 'https://example.com/m.gguf',
+        sha256: sha256.convert(bytes).toString(),
+        sizeBytes: bytes.length,
+        minRamMb: 2048,
+      );
+      final manager = SlmModelManager(
+        downloader: ResumableDownloader(),
+        capabilityChecker: FakeCapabilityChecker(ramMb: 4096),
+      );
+      final runtime = FakeSlmRuntime();
+      final detector = SlmDetector(
+        runtime: runtime,
+        modelManager: manager,
+        readModelConfig: () async => config,
+        resolveModelsDir: () async => tempDir.path,
+        isSlmEntitled: () async => true,
+      );
+
+      expect(await detector.isReadyForSlmDetection(), isFalse);
+
+      final modelFile = File(manager.resolveModelPath(tempDir.path, config));
+      await modelFile.create(recursive: true);
+      await modelFile.writeAsBytes(bytes, flush: true);
+
+      expect(await detector.isReadyForSlmDetection(), isTrue);
+
+      await detector.cancelActiveDetection();
+      expect(runtime.cancelCalls, 1);
+    },
+  );
+
+  test(
+    'SlmModelDownloadController transitions from downloading directly to installed without flickering notDownloaded',
+    () async {
+      final bytes = utf8.encode('GGUF-TEST-PAYLOAD-' * 64);
+      final hash = sha256.convert(bytes).toString();
+      final tempDir = await Directory.systemTemp.createTemp('slm_ctrl_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.statusCode = 200;
+        req.response.contentLength = bytes.length;
+        req.response.add(bytes);
+        await req.response.close();
+      });
+
+      final modelConfig = SlmModelConfigDto(
+        id: 'flicker-v1',
+        version: 'v1',
+        url: 'http://127.0.0.1:${server.port}/model.gguf',
+        sha256: hash,
+        sizeBytes: bytes.length,
+        minRamMb: 2048,
+      );
+      final remoteConfig = RemoteConfigDto(
+        tiers: const {},
+        slmModel: modelConfig,
+        slmModels: [modelConfig],
+        quotaReservationTtlSeconds: 900,
+      );
+
+      final authRepo = FakeAuthRepository(
+        initialUser: const AuthUser(id: 'u-slm', email: 'u@example.com'),
+      );
+      addTearDown(authRepo.dispose);
+
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(authRepo),
+          authUserProvider.overrideWithValue(
+            const AsyncData(AuthUser(id: 'u-slm', email: 'u@example.com')),
+          ),
+          offlineCacheRepositoryProvider.overrideWithValue(cache),
+          userPreferencesProvider.overrideWith(_FixedPrefsNotifier.new),
+          remoteConfigProvider.overrideWith(
+            () => _FixedRemoteConfig(remoteConfig),
+          ),
+          slmModelsDirectoryProvider.overrideWithValue(
+            () async => tempDir.path,
+          ),
+          deviceCapabilityCheckerProvider.overrideWithValue(
+            FakeCapabilityChecker(ramMb: 4096),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final transitions = <SlmModelDownloadState>[];
+      container.listen(
+        slmModelDownloadControllerProvider,
+        (_, next) => transitions.add(next),
+        fireImmediately: true,
+      );
+
+      final ctrl = container.read(slmModelDownloadControllerProvider.notifier);
+      await ctrl.refreshStatus();
+      await ctrl.startOrResumeDownload(modelConfig);
+
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (DateTime.now().isBefore(deadline)) {
+        final cur = container.read(slmModelDownloadControllerProvider);
+        if (!cur.isDownloading &&
+            cur.statusesById['flicker-v1']?.installState ==
+                SlmModelInstallState.installed) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+
+      final startIdx = transitions.indexWhere((s) => s.isDownloading);
+      expect(startIdx, greaterThanOrEqualTo(0));
+      final postDownloadStates = transitions.sublist(startIdx);
+      final nonDownloadingAfterStart = postDownloadStates
+          .where((s) => !s.isDownloading)
+          .toList();
+      expect(nonDownloadingAfterStart, isNotEmpty);
+      expect(
+        nonDownloadingAfterStart.every(
+          (s) =>
+              s.statusesById['flicker-v1']?.installState ==
+              SlmModelInstallState.installed,
+        ),
+        isTrue,
+      );
+    },
+  );
+}
+
+class _FixedPrefsNotifier extends UserPreferencesNotifier {
+  @override
+  Future<UserPreferences> build() async => const UserPreferences();
+}
+
+class _FixedRemoteConfig extends RemoteConfigNotifier {
+  _FixedRemoteConfig(this._config);
+  final RemoteConfigDto _config;
+
+  @override
+  Future<CachedResult<RemoteConfigDto>?> build() async =>
+      CachedResult(data: _config, fromCache: false, isStale: false);
 }
 
 class _CallbackSlmRuntime implements SlmRuntime {
@@ -669,6 +848,9 @@ class _CallbackSlmRuntime implements SlmRuntime {
     required String systemPrompt,
     required String userPrompt,
   }) => _onGenerate(systemPrompt, userPrompt);
+
+  @override
+  Future<void> cancelActiveGeneration() async {}
 
   @override
   Future<void> dispose() async {

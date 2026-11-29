@@ -36,6 +36,9 @@ class AssSubtitleBuilder {
     required String channelName,
     bool captionsEnabled = true,
     CaptionStyle captionStyle = CaptionStyle.classicBold,
+    CaptionColorPreset captionColor = CaptionColorPreset.yellow,
+    CaptionBackgroundPreset captionBackground =
+        CaptionBackgroundPreset.translucent,
     int playResX = 1080,
     int playResY = 1920,
   }) {
@@ -63,22 +66,32 @@ class AssSubtitleBuilder {
     buffer.writeln();
 
     final scale = playResY / 1920.0;
-    final lowerThirdSize = (42 * scale).round();
-    final tagFontSize = (32 * scale).round();
-    final lowerThirdMarginV = (110 * scale).round();
-    final tagMarginV = (48 * scale).round();
+    final lowerThirdSize = (38 * scale).round();
+    final tagFontSize = (28 * scale).round();
+    final lowerThirdMarginV = (96 * scale).round();
+    final tagMarginV = (44 * scale).round();
     final sideMargin = (64 * scale).round();
 
     buffer.writeln('[V4+ Styles]');
     buffer.writeln(
       'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     );
-    buffer.writeln(_buildCaptionsStyleLine(captionStyle, scale, sideMargin));
     buffer.writeln(
-      'Style: CreditLowerThird,Arial,$lowerThirdSize,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB0121212,-1,0,0,0,100,100,0,0,3,10,0,1,$sideMargin,$sideMargin,$lowerThirdMarginV,1',
+      _buildCaptionsStyleLine(
+        captionStyle,
+        captionColor,
+        captionBackground,
+        scale,
+        sideMargin,
+      ),
     );
+    // Frosted dark strip callout in opening seconds (non-removable creator attribution).
     buffer.writeln(
-      'Style: CreditTag,Arial,$tagFontSize,&HCCFFFFFF,&HCCFFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,2,1,9,$sideMargin,$sideMargin,$tagMarginV,1',
+      'Style: CreditLowerThird,Arial,$lowerThirdSize,&H10FFFFFF,&H10FFFFFF,&H9C141222,&H9C141222,-1,0,0,0,100,100,0.4,0,3,10,0,1,$sideMargin,$sideMargin,$lowerThirdMarginV,1',
+    );
+    // Sleek dark frosted pill badge pinned top-right clear of bottom captions.
+    buffer.writeln(
+      'Style: CreditTag,Arial,$tagFontSize,&H14FFFFFF,&H14FFFFFF,&HA8101018,&HA8101018,-1,0,0,0,100,100,0.3,0,3,10,0,9,$sideMargin,$sideMargin,$tagMarginV,1',
     );
     buffer.writeln();
 
@@ -128,26 +141,57 @@ class AssSubtitleBuilder {
 
   String _buildCaptionsStyleLine(
     CaptionStyle style,
+    CaptionColorPreset color,
+    CaptionBackgroundPreset background,
     double scale,
     int sideMargin,
   ) {
+    final primary = switch (color) {
+      CaptionColorPreset.yellow => '&H0000EAFF',
+      CaptionColorPreset.white => '&H00FFFFFF',
+      CaptionColorPreset.cyan => '&H00FFE500',
+      CaptionColorPreset.coral => '&H008A5CFF',
+      CaptionColorPreset.mint => '&H0080DE4A',
+    };
+    final secondary = color == CaptionColorPreset.white
+        ? '&H00D8D8E4'
+        : '&H00FFFFFF';
+
+    final useBox =
+        style == CaptionStyle.boxedPill ||
+        background != CaptionBackgroundPreset.none;
+    final boxColor = switch (background) {
+      CaptionBackgroundPreset.translucent => '&H78101018',
+      CaptionBackgroundPreset.solidBlack => '&H080A0A10',
+      CaptionBackgroundPreset.violetPill => '&H388A386D',
+      CaptionBackgroundPreset.amberPill => '&H380E5CD9',
+      CaptionBackgroundPreset.none =>
+        style == CaptionStyle.boxedPill ? '&H90101018' : '&H00000000',
+    };
+
+    final borderStyle = useBox ? 3 : 1;
+    final outlineColor = useBox ? boxColor : '&H00121218';
+
     switch (style) {
       case CaptionStyle.classicBold:
         final fs = (58 * scale).round();
         final mv = (300 * scale).round();
-        return 'Style: Captions,Arial,$fs,&H0000D4FF,&H00FFFFFF,&H00121212,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,$sideMargin,$sideMargin,$mv,1';
+        final outline = useBox ? 12 : 4;
+        return 'Style: Captions,Arial,$fs,$primary,$secondary,$outlineColor,$boxColor,-1,0,0,0,100,100,0,0,$borderStyle,$outline,${useBox ? 0 : 2},2,$sideMargin,$sideMargin,$mv,1';
       case CaptionStyle.boxedPill:
         final fs = (54 * scale).round();
         final mv = (300 * scale).round();
-        return 'Style: Captions,Arial,$fs,&H0000E5FF,&H00FFFFFF,&H00000000,&H99101010,-1,0,0,0,100,100,0,0,3,14,0,2,$sideMargin,$sideMargin,$mv,1';
+        return 'Style: Captions,Arial,$fs,$primary,$secondary,$boxColor,$boxColor,-1,0,0,0,100,100,0,0,3,14,0,2,$sideMargin,$sideMargin,$mv,1';
       case CaptionStyle.minimalClean:
         final fs = (48 * scale).round();
         final mv = (280 * scale).round();
-        return 'Style: Captions,Arial,$fs,&H00FFFFFF,&H00FFFFFF,&H00181818,&H40000000,0,0,0,0,100,100,0,0,1,2,1,2,$sideMargin,$sideMargin,$mv,1';
+        final outline = useBox ? 10 : 2;
+        return 'Style: Captions,Arial,$fs,$primary,$secondary,$outlineColor,$boxColor,0,0,0,0,100,100,0,0,$borderStyle,$outline,${useBox ? 0 : 1},2,$sideMargin,$sideMargin,$mv,1';
       case CaptionStyle.centeredPop:
         final fs = (66 * scale).round();
         final mv = (520 * scale).round();
-        return 'Style: Captions,Arial,$fs,&H0000EAFF,&H00FFFFFF,&H00101010,&HA0000000,-1,0,0,0,100,100,0,0,1,6,2,2,$sideMargin,$sideMargin,$mv,1';
+        final outline = useBox ? 14 : 6;
+        return 'Style: Captions,Arial,$fs,$primary,$secondary,$outlineColor,$boxColor,-1,0,0,0,100,100,0,0,$borderStyle,$outline,${useBox ? 0 : 2},2,$sideMargin,$sideMargin,$mv,1';
     }
   }
 

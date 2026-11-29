@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/widgets/quota_status_badge.dart';
 import '../render/clip_video_player.dart';
 import 'ingest_controller.dart';
 
@@ -43,7 +44,10 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Import Video')),
+      appBar: AppBar(
+        title: const Text('New Project'),
+        actions: const [QuotaStatusBadge()],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -75,6 +79,20 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            Text(
+              'Import from YouTube or Phone',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Paste a video link, search a topic, or pick an MP4 saved on your phone.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
@@ -85,8 +103,8 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
                     onSubmitted: controller.submitQueryOrUrl,
                     decoration: InputDecoration(
                       labelText: youtubeEnabled
-                          ? 'YouTube URL or search query'
-                          : 'YouTube import disabled remotely',
+                          ? 'Paste YouTube link or search'
+                          : 'YouTube import is currently unavailable',
                       hintText: 'https://youtube.com/watch?v=... or topic',
                       prefixIcon: const Icon(Icons.link),
                     ),
@@ -94,7 +112,7 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filled(
-                  tooltip: 'Load or Search',
+                  tooltip: 'Search',
                   onPressed: (state.isLoading || !youtubeEnabled)
                       ? null
                       : () =>
@@ -103,24 +121,13 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilterChip(
-                  label: const Text('Creative Commons only'),
-                  selected: state.creativeCommonsOnly,
-                  onSelected: controller.toggleCreativeCommons,
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.video_file_outlined, size: 18),
-                  label: const Text('Pick Local Video (.mp4)'),
-                  onPressed: state.isLoading
-                      ? null
-                      : () => _openLocalImportDialog(controller),
-                ),
-              ],
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: state.isLoading
+                  ? null
+                  : () => _openLocalImportDialog(controller),
+              icon: const Icon(Icons.video_file_outlined, size: 18),
+              label: const Text('Pick Video from Phone (.mp4)'),
             ),
             if (state.isLoading) ...[
               const SizedBox(height: 16),
@@ -153,22 +160,37 @@ class _IngestScreenState extends ConsumerState<IngestScreen> {
               ),
             ],
             if (state.searchResults.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text('Search Results', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 18),
+              Text(
+                'Search Results',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 8),
               for (final video in state.searchResults)
-                Card(
-                  child: ListTile(
-                    title: Text(
-                      video.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        child: Icon(
+                          Icons.play_arrow_rounded,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      title: Text(
+                        video.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${video.channelName} • ${_formatDuration(video.duration)}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => controller.loadVideo(video.videoId),
                     ),
-                    subtitle: Text(
-                      '${video.channelName} • ${_formatDuration(video.duration)}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => controller.loadVideo(video.videoId),
                   ),
                 ),
             ],
@@ -219,21 +241,21 @@ class _LocalCreditDialogState extends State<_LocalCreditDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Import Local Video (.mp4)'),
+      title: const Text('Import Video from Phone'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Enter the creator or source name to display as the mandatory on-screen credit.',
+              'Enter the creator or channel name to show as the on-screen credit on your reels.',
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _creditController,
               autofocus: true,
               decoration: InputDecoration(
-                labelText: 'Source / Creator Credit (required)',
+                labelText: 'Creator Credit (required)',
                 hintText: '@channel_name or creator name',
                 errorText: _validationError,
               ),
@@ -252,7 +274,7 @@ class _LocalCreditDialogState extends State<_LocalCreditDialog> {
             if (entered.isEmpty) {
               setState(() {
                 _validationError =
-                    'Enter a source / channel credit before importing a local video.';
+                    'Enter a creator name before importing a video.';
               });
               return;
             }
@@ -305,22 +327,22 @@ class _SelectedVideoCard extends StatelessWidget {
             if (isComplete && state.downloadedFilePath != null) ...[
               ClipVideoPlayer(
                 filePath: state.downloadedFilePath,
-                maxHeight: 170,
+                maxHeight: 175,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ] else if (state.previewUrl != null) ...[
               ClipVideoPlayer(
                 networkUrl: state.previewUrl,
-                maxHeight: 170,
+                maxHeight: 175,
                 autoPlay: true,
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ] else if (video.thumbnailUrl != null &&
                 video.thumbnailUrl!.isNotEmpty) ...[
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(12),
                 child: SizedBox(
-                  height: 145,
+                  height: 150,
                   width: double.infinity,
                   child: Stack(
                     fit: StackFit.expand,
@@ -334,7 +356,7 @@ class _SelectedVideoCard extends StatelessWidget {
                           child: const Icon(Icons.movie_outlined, size: 40),
                         ),
                       ),
-                      Container(color: Colors.black26),
+                      Container(color: Colors.black38),
                       Center(
                         child: state.isLoadingPreview
                             ? const CircularProgressIndicator()
@@ -348,12 +370,12 @@ class _SelectedVideoCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
             ],
             Text(
               video.title,
               style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 4),
@@ -361,7 +383,7 @@ class _SelectedVideoCard extends StatelessWidget {
               'Credit: ${video.channelName}',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.primary,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w600,
               ),
             ),
             if (!isComplete &&
@@ -388,31 +410,37 @@ class _SelectedVideoCard extends StatelessWidget {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
-              runSpacing: 4,
+              runSpacing: 6,
               children: [
-                Chip(label: Text(_licenseLabel(video.license))),
+                if (video.duration > Duration.zero)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(_formatDuration(video.duration)),
+                  ),
                 if (state.loadedCaptions != null)
                   Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.subtitles_outlined, size: 16),
                     label: Text(
-                      '${state.loadedCaptions!.cues.length} caption cues',
+                      '${state.loadedCaptions!.cues.length} caption lines ready',
                     ),
                   ),
               ],
             ),
-            if (video.license != VideoLicense.creativeCommons) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Ensure you own or have permission to clip this video. Source credit stays visible in all tiers.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+            const SizedBox(height: 6),
+            Text(
+              'Make sure you own or have permission to clip this video. Creator credit stays visible on every reel.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-            ],
+            ),
             if (state.captionTracks.isNotEmpty) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<CaptionTrackInfo>(
                 initialValue: state.selectedTrackInfo,
-                decoration: const InputDecoration(labelText: 'Caption track'),
+                decoration: const InputDecoration(
+                  labelText: 'Captions language',
+                ),
                 items: state.captionTracks
                     .map(
                       (t) => DropdownMenuItem(
@@ -433,11 +461,14 @@ class _SelectedVideoCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 video.channelId == 'local'
-                    ? 'No local captions attached yet (optional .srt / .vtt).'
-                    : 'No caption track found for this video.',
+                    ? 'Optional: attach a subtitles file (.srt or .vtt).'
+                    : 'No spoken captions found for this video yet.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             if (progress != null) ...[
               LinearProgressIndicator(value: progress.fraction),
               const SizedBox(height: 6),
@@ -457,13 +488,13 @@ class _SelectedVideoCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Chip(
-                    avatar: const Icon(Icons.check_circle_outline),
+                    avatar: const Icon(Icons.check_circle_outline, size: 16),
                     label: Text(
                       video.channelId == 'local'
-                          ? 'Local video ready: ${state.downloadedFilePath}'
+                          ? 'Video ready on phone'
                           : state.isCachedDownload
-                          ? 'Using cached video (${_formatMb(state.cachedSizeBytes)})'
-                          : 'Downloaded: ${state.downloadedFilePath}',
+                          ? 'Ready on phone (${_formatMb(state.cachedSizeBytes)})'
+                          : 'Saved on phone (${_formatMb(state.cachedSizeBytes)})',
                     ),
                   ),
                   if (state.isCachedDownload && video.channelId != 'local')
@@ -481,7 +512,7 @@ class _SelectedVideoCard extends StatelessWidget {
                   isPausedOrFailed ? Icons.play_arrow : Icons.download,
                 ),
                 label: Text(
-                  isPausedOrFailed ? 'Resume Download' : 'Download on Device',
+                  isPausedOrFailed ? 'Resume Download' : 'Download Video',
                 ),
               ),
             const SizedBox(height: 8),
@@ -490,27 +521,31 @@ class _SelectedVideoCard extends StatelessWidget {
               icon: const Icon(Icons.subtitles_outlined),
               label: Text(
                 state.loadedCaptions == null
-                    ? 'Attach Local Captions (.srt / .vtt)'
-                    : 'Replace Captions (.srt / .vtt)',
+                    ? 'Add Subtitles (.srt / .vtt)'
+                    : 'Change Subtitles (.srt / .vtt)',
               ),
             ),
             if (state.loadedCaptions != null || isComplete) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: () => context.push('/highlights'),
-                    icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Find Highlights (Mode A)'),
-                  ),
-                  if (isComplete)
-                    FilledButton.icon(
-                      onPressed: () => context.push('/trim-render'),
-                      icon: const Icon(Icons.content_cut),
-                      label: const Text('Manual Trim & Render'),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/highlights'),
+                      icon: const Icon(Icons.auto_awesome_outlined),
+                      label: const Text('Find Best Clips'),
                     ),
+                  ),
+                  if (isComplete) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => context.push('/trim-render'),
+                        icon: const Icon(Icons.content_cut),
+                        label: const Text('Open Editor'),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -520,12 +555,10 @@ class _SelectedVideoCard extends StatelessWidget {
     );
   }
 
-  static String _licenseLabel(VideoLicense license) {
-    return switch (license) {
-      VideoLicense.creativeCommons => 'Creative Commons',
-      VideoLicense.standard => 'Standard License',
-      VideoLicense.unknown => 'License Unknown',
-    };
+  static String _formatDuration(Duration d) {
+    final mins = d.inMinutes;
+    final secs = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
   }
 
   static String _formatMb(int? bytes) {

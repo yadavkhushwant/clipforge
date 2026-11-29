@@ -111,6 +111,13 @@ class QuotaReleaseResponse(BaseModel):
     remaining: int
 
 
+class QuotaStatusResponse(BaseModel):
+    daily_limit: int
+    used_count: int
+    reserved_count: int
+    remaining: int
+
+
 class RevenueCatEvent(BaseModel):
     id: str
     type: str

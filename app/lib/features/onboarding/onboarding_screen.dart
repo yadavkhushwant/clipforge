@@ -52,23 +52,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     const SizedBox(height: 16),
                     const _PolicyCard(
                       icon: Icons.smartphone_outlined,
-                      title: '100% On-Device Processing',
+                      title: 'Private On-Device Editing',
                       body:
-                          'ClipForge downloads and renders reels directly on your phone. Videos are never uploaded to our backend.',
+                          'ClipForge downloads and creates your reels right on your phone. Your videos stay on your device.',
                     ),
                     const SizedBox(height: 12),
                     const _PolicyCard(
                       icon: Icons.verified_outlined,
-                      title: 'Mandatory Channel Credit',
+                      title: 'Always-On Creator Credit',
                       body:
-                          'Every exported reel includes a visible lower-third and persistent credit to the source channel in all tiers.',
+                          'Every exported reel displays credit to the original channel so creators are properly attributed.',
                     ),
                     const SizedBox(height: 12),
                     const _PolicyCard(
                       icon: Icons.copyright_outlined,
-                      title: 'Rights & Creative Commons Filter',
+                      title: 'Your Content Rights',
                       body:
-                          'Only process videos you own, have permission to reuse, or are licensed under Creative Commons.',
+                          'Only clip and export videos you own or have permission to reuse.',
                     ),
                   ],
                 ),
@@ -83,7 +83,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: EdgeInsets.zero,
                 title: const Text(
-                  'I confirm that I own the rights or have permission/license (such as Creative Commons) for the videos I process.',
+                  'I confirm that I own the rights or have permission to clip the videos I process.',
                 ),
               ),
               const SizedBox(height: 12),

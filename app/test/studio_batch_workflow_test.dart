@@ -235,7 +235,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Default Studio Settings'), findsOneWidget);
+      expect(find.text('Reel Presets'), findsOneWidget);
       expect(find.text('Length: Auto (20-45s)'), findsOneWidget);
       expect(find.text('Captions: Classic Bold • On'), findsOneWidget);
 
@@ -352,7 +352,7 @@ void main() {
           .detectFromCurrentIngest();
       await tester.pumpAndSettle();
 
-      expect(find.text('Generation Settings'), findsOneWidget);
+      expect(find.text('Reel Presets'), findsOneWidget);
       expect(find.text('Suggested Reels (5/5 selected)'), findsOneWidget);
       expect(find.text('Generate & Export 5 Reels'), findsOneWidget);
 
@@ -466,8 +466,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Studio Defaults'), findsOneWidget);
-      expect(find.text('Quick Length:'), findsOneWidget);
+      expect(find.text('Duration:'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Presets'));
+      await tester.tap(find.text('Presets'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reel Presets'), findsOneWidget);
 
       await tester.ensureVisible(find.text('45s'));
       await tester.tap(find.text('45s'));

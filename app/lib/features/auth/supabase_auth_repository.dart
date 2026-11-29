@@ -17,6 +17,8 @@ class SupabaseAuthRepository implements AuthRepository {
   final String? _googleWebClientId;
   final String? _googleIosClientId;
   bool _googleInitialized = false;
+  String? _cachedGooglePhotoUrl;
+  String? _cachedGoogleDisplayName;
 
   @override
   AuthUser? get currentUser => _mapUser(_client.auth.currentUser);
@@ -125,6 +127,8 @@ class SupabaseAuthRepository implements AuthRepository {
       }
 
       final account = await GoogleSignIn.instance.authenticate();
+      _cachedGooglePhotoUrl = _nonEmpty(account.photoUrl);
+      _cachedGoogleDisplayName = _nonEmpty(account.displayName);
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw const AuthFailure('Google Sign-In did not return an ID token.');
@@ -177,7 +181,21 @@ class SupabaseAuthRepository implements AuthRepository {
     if (user == null) {
       return null;
     }
-    return AuthUser(id: user.id, email: user.email);
+    final meta = user.userMetadata;
+    final avatarRaw = (meta?['avatar_url'] ?? meta?['picture'])
+        ?.toString()
+        .trim();
+    final nameRaw = (meta?['full_name'] ?? meta?['name'])?.toString().trim();
+    return AuthUser(
+      id: user.id,
+      email: user.email,
+      displayName: (nameRaw != null && nameRaw.isNotEmpty)
+          ? nameRaw
+          : _cachedGoogleDisplayName,
+      photoUrl: (avatarRaw != null && avatarRaw.isNotEmpty)
+          ? avatarRaw
+          : _cachedGooglePhotoUrl,
+    );
   }
 
   String? _nonEmpty(String? value) =>

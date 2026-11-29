@@ -159,7 +159,7 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     return loaded?.data;
   }
 
-  Future<void> refreshStatus() async {
+  Future<void> refreshStatus({bool verifySha256 = true}) async {
     final remote = await _readRemoteConfig();
     if (remote == null) {
       state = state.copyWith(isLoading: false);
@@ -173,6 +173,7 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
       statuses[model.effectiveId] = await manager.inspectStatus(
         config: model,
         modelsDir: modelsDir,
+        verifySha256: verifySha256,
       );
     }
 
@@ -242,18 +243,38 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
 
     _sub = stream.listen(
       (progress) {
-        state = state.copyWith(
-          progress: progress,
-          isDownloading: !progress.isComplete,
-        );
         if (progress.isComplete) {
           AppLogger.info(
             'SlmDownload',
             'GGUF model download complete id=$modelId.',
           );
-          state = state.copyWith(clearDownloadingModelId: true);
+          final existing = state.statusesById[modelId];
+          final updatedStatuses = Map<String, SlmModelStatus>.from(
+            state.statusesById,
+          );
+          updatedStatuses[modelId] = SlmModelStatus(
+            installState: existing?.isRamCompatible == false
+                ? SlmModelInstallState.incompatibleDevice
+                : SlmModelInstallState.installed,
+            modelPath: progress.outputPath,
+            version: config.version,
+            deviceRamMb: existing?.deviceRamMb,
+            minRamMb: config.minRamMb,
+            checksumVerified: true,
+            downloadedBytes: progress.bytesReceived,
+          );
+          state = state.copyWith(
+            progress: progress,
+            isDownloading: false,
+            clearDownloadingModelId: true,
+            activeModelId: modelId,
+            statusesById: updatedStatuses,
+            clearError: true,
+          );
           unawaited(selectActiveModel(modelId));
-          unawaited(refreshStatus());
+          unawaited(refreshStatus(verifySha256: false));
+        } else {
+          state = state.copyWith(progress: progress, isDownloading: true);
         }
       },
       onError: (Object error, StackTrace stackTrace) {

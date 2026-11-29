@@ -119,6 +119,8 @@ class FfmpegVideoRenderer implements VideoRenderer {
       channelName: request.channelName,
       captionsEnabled: request.captionsEnabled,
       captionStyle: request.captionStyle,
+      captionColor: request.captionColor,
+      captionBackground: request.captionBackground,
       playResX: dims.width,
       playResY: dims.height,
     );

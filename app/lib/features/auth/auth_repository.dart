@@ -1,17 +1,28 @@
 /// Minimal authenticated user identity independent of auth provider SDK.
 class AuthUser {
-  const AuthUser({required this.id, this.email});
+  const AuthUser({
+    required this.id,
+    this.email,
+    this.displayName,
+    this.photoUrl,
+  });
 
   final String id;
   final String? email;
+  final String? displayName;
+  final String? photoUrl;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is AuthUser && other.id == id && other.email == email;
+      other is AuthUser &&
+          other.id == id &&
+          other.email == email &&
+          other.displayName == displayName &&
+          other.photoUrl == photoUrl;
 
   @override
-  int get hashCode => Object.hash(id, email);
+  int get hashCode => Object.hash(id, email, displayName, photoUrl);
 }
 
 class AuthFailure implements Exception {

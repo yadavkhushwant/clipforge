@@ -8,13 +8,9 @@ import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/mode_b/slm_model_manager.dart';
 import '../highlights/mode_b/slm_providers.dart';
+import '../render/caption_design.dart';
 
-CaptionStyle parseCaptionStyle(String raw) {
-  return CaptionStyle.values.firstWhere(
-    (s) => s.name == raw,
-    orElse: () => CaptionStyle.classicBold,
-  );
-}
+export '../render/caption_design.dart';
 
 HighlightMode parseHighlightMode(String raw) {
   return raw == HighlightMode.slm.name
@@ -22,21 +18,12 @@ HighlightMode parseHighlightMode(String raw) {
       : HighlightMode.algorithmic;
 }
 
-String captionStyleLabel(CaptionStyle style) {
-  return switch (style) {
-    CaptionStyle.classicBold => 'Classic Bold',
-    CaptionStyle.boxedPill => 'Boxed Pill',
-    CaptionStyle.minimalClean => 'Minimal Clean',
-    CaptionStyle.centeredPop => 'Center Pop',
-  };
-}
-
-/// Compact summary card showing default AI model, clip duration, and caption
-/// style with a **Change** button that opens [showStudioDefaultsSheet].
+/// Compact summary card showing active clip finder, AI model, clip length,
+/// and caption style with a **Change** button that opens [showStudioDefaultsSheet].
 class StudioDefaultsSummaryCard extends ConsumerWidget {
   const StudioDefaultsSummaryCard({
     super.key,
-    this.title = 'Reel Generation Settings',
+    this.title = 'Reel Presets',
     this.enabled = true,
     this.onChanged,
   });
@@ -51,23 +38,31 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
         ref.watch(userPreferencesProvider).value ?? const UserPreferences();
     final remote = ref.watch(remoteConfigProvider).value?.data;
     final activeSlm = remote?.resolveSlmModel(prefs.selectedSlmModelId);
-    final mode = parseHighlightMode(prefs.defaultHighlightMode);
+    final slmUnlocked =
+        ref.watch(entitlementProvider).value?.data.limits.slmUnlocked ?? false;
+    final slmStatuses = ref
+        .watch(slmModelDownloadControllerProvider)
+        .statusesById;
+    final slmInstalled =
+        activeSlm != null &&
+        slmStatuses[activeSlm.effectiveId]?.installState ==
+            SlmModelInstallState.installed;
     final captionStyle = parseCaptionStyle(prefs.defaultCaptionStyle);
     final clipLenText = prefs.defaultClipLengthSeconds != null
         ? '${prefs.defaultClipLengthSeconds}s'
         : 'Auto (20-45s)';
     final theme = Theme.of(context);
 
-    final modelSummary = mode == HighlightMode.slm
-        ? 'Mode B • ${activeSlm?.displayName ?? 'Local SLM'}'
-        : 'Mode A (Fast Algorithmic)';
+    final modelSummary = (slmUnlocked && slmInstalled)
+        ? 'AI Ready • ${activeSlm.displayName}'
+        : 'Quick Scan';
     final captionsSummary = prefs.defaultCaptionsEnabled
         ? '${captionStyleLabel(captionStyle)} • On'
-        : 'Disabled (Credit only)';
+        : 'Off (Credit only)';
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -79,7 +74,7 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
                   child: Text(
                     title,
                     style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -104,15 +99,15 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
-              runSpacing: 4,
+              runSpacing: 6,
               children: [
                 Chip(
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  avatar: const Icon(Icons.psychology_outlined, size: 16),
+                  avatar: const Icon(Icons.auto_awesome_outlined, size: 16),
                   label: Text(modelSummary),
                 ),
                 Chip(
@@ -136,8 +131,8 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
   }
 }
 
-/// Interactive bottom sheet to edit default SLM model, highlight mode, clip
-/// duration, and caption style. Returns `true` if user tapped **Save Defaults**.
+/// Interactive bottom sheet to edit AI model choice, default clip length,
+/// and caption style. Returns `true` if user tapped **Save Presets**.
 Future<bool> showStudioDefaultsSheet(
   BuildContext context,
   WidgetRef ref,
@@ -148,13 +143,14 @@ Future<bool> showStudioDefaultsSheet(
   final models = remote?.availableSlmModels ?? const <SlmModelConfigDto>[];
   final statuses = ref.read(slmModelDownloadControllerProvider).statusesById;
 
-  var selectedMode = parseHighlightMode(prefs.defaultHighlightMode);
   var selectedModelId = prefs.selectedSlmModelId.isNotEmpty
       ? prefs.selectedSlmModelId
       : (remote?.slmModel.effectiveId ?? '');
   int? selectedClipLen = prefs.defaultClipLengthSeconds;
   var captionsEnabled = prefs.defaultCaptionsEnabled;
   var captionStyle = parseCaptionStyle(prefs.defaultCaptionStyle);
+  var captionColor = parseCaptionColor(prefs.defaultCaptionColor);
+  var captionBg = parseCaptionBackground(prefs.defaultCaptionBg);
 
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -177,35 +173,22 @@ Future<bool> showStudioDefaultsSheet(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Default Studio Settings',
+                    'Reel Presets',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text('Highlight Engine', style: theme.textTheme.labelLarge),
-                  const SizedBox(height: 6),
-                  SegmentedButton<HighlightMode>(
-                    segments: const [
-                      ButtonSegment(
-                        value: HighlightMode.algorithmic,
-                        label: Text('Mode A (Fast)'),
-                        icon: Icon(Icons.graphic_eq),
-                      ),
-                      ButtonSegment(
-                        value: HighlightMode.slm,
-                        label: Text('Mode B (SLM)'),
-                        icon: Icon(Icons.memory),
-                      ),
-                    ],
-                    selected: {selectedMode},
-                    onSelectionChanged: (sel) =>
-                        setSheetState(() => selectedMode = sel.first),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Choose your default clip length, caption look, and on-device AI model.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   if (models.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Text(
-                      'Default SLM Model',
+                      'Preferred AI Model (for Deep Scan)',
                       style: theme.textTheme.labelLarge,
                     ),
                     const SizedBox(height: 6),
@@ -227,7 +210,7 @@ Future<bool> showStudioDefaultsSheet(
                       ],
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Text(
                     'Default Clip Length',
                     style: theme.textTheme.labelLarge,
@@ -255,11 +238,19 @@ Future<bool> showStudioDefaultsSheet(
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Enable Burned-in Captions'),
+                    title: const Text('Show On-Screen Captions'),
                     value: captionsEnabled,
                     onChanged: (v) => setSheetState(() => captionsEnabled = v),
                   ),
                   if (captionsEnabled) ...[
+                    const SizedBox(height: 8),
+                    CaptionDesignPreview(
+                      captionsEnabled: captionsEnabled,
+                      captionStyle: captionStyle,
+                      captionColor: captionColor,
+                      captionBackground: captionBg,
+                    ),
+                    const SizedBox(height: 12),
                     Text(
                       'Default Caption Style',
                       style: theme.textTheme.labelLarge,
@@ -275,6 +266,45 @@ Future<bool> showStudioDefaultsSheet(
                             selected: captionStyle == style,
                             onSelected: (_) =>
                                 setSheetState(() => captionStyle = style),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text('Text Color', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final c in CaptionColorPreset.values)
+                          ChoiceChip(
+                            avatar: CircleAvatar(
+                              radius: 8,
+                              backgroundColor: captionTextColor(c),
+                            ),
+                            label: Text(captionColorLabel(c)),
+                            selected: captionColor == c,
+                            onSelected: (_) =>
+                                setSheetState(() => captionColor = c),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Caption Background',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final bg in CaptionBackgroundPreset.values)
+                          ChoiceChip(
+                            label: Text(captionBackgroundLabel(bg)),
+                            selected: captionBg == bg,
+                            onSelected: (_) =>
+                                setSheetState(() => captionBg = bg),
                           ),
                       ],
                     ),
@@ -299,11 +329,12 @@ Future<bool> showStudioDefaultsSheet(
         .read(userPreferencesProvider.notifier)
         .updateStudioDefaults(
           selectedSlmModelId: selectedModelId,
-          defaultHighlightMode: selectedMode.name,
           defaultClipLengthSeconds: selectedClipLen,
           updateClipLength: true,
           defaultCaptionsEnabled: captionsEnabled,
           defaultCaptionStyle: captionStyle.name,
+          defaultCaptionColor: captionColor.name,
+          defaultCaptionBg: captionBg.name,
         );
     return true;
   }

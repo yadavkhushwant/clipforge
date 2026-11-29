@@ -6,6 +6,18 @@ enum RenderStage { preparing, rendering, finalizing, completed }
 /// Visual preset for burned-in ASS captions on vertical reels.
 enum CaptionStyle { classicBold, boxedPill, minimalClean, centeredPop }
 
+/// Text color presets for burned-in ASS captions.
+enum CaptionColorPreset { yellow, white, cyan, coral, mint }
+
+/// Background pill/box presets for burned-in ASS captions.
+enum CaptionBackgroundPreset {
+  translucent,
+  solidBlack,
+  violetPill,
+  amberPill,
+  none,
+}
+
 /// Progress snapshot emitted by [VideoRenderer.renderClip].
 class RenderProgress {
   const RenderProgress({
@@ -51,6 +63,8 @@ class RenderClipRequest {
     this.captions = const [],
     this.captionsEnabled = true,
     this.captionStyle = CaptionStyle.classicBold,
+    this.captionColor = CaptionColorPreset.yellow,
+    this.captionBackground = CaptionBackgroundPreset.translucent,
     this.assSubtitlePath,
     this.disabledHardwareEncoders = const [],
     this.preferGblur = false,
@@ -72,6 +86,8 @@ class RenderClipRequest {
   final List<CaptionCue> captions;
   final bool captionsEnabled;
   final CaptionStyle captionStyle;
+  final CaptionColorPreset captionColor;
+  final CaptionBackgroundPreset captionBackground;
   final String? assSubtitlePath;
   final List<String> disabledHardwareEncoders;
   final bool preferGblur;

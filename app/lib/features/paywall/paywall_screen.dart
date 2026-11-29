@@ -32,7 +32,7 @@ class PaywallScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Higher daily render limits, 1080p Full HD exports, and local GGUF SLM highlight detection.',
+            'Higher daily export limits, 1080p Full HD exports, and AI Deep Scan for smarter clip picks.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -57,9 +57,9 @@ class PaywallScreen extends ConsumerWidget {
                   ),
                   const Divider(),
                   _ComparisonRow(
-                    label: 'Highlight modes',
-                    freeVal: 'Mode A',
-                    proVal: 'Mode A + Mode B (GGUF)',
+                    label: 'Clip detection',
+                    freeVal: 'Quick Scan',
+                    proVal: 'Quick + AI Deep Scan',
                   ),
                   const Divider(),
                   const _ComparisonRow(

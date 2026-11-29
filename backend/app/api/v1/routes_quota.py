@@ -13,10 +13,26 @@ from app.schemas.v1 import (
     QuotaReleaseResponse,
     QuotaReserveRequest,
     QuotaReserveResponse,
+    QuotaStatusResponse,
 )
-from app.services.quota_service import commit_quota, release_quota, reserve_quota
+from app.services.quota_service import commit_quota, get_quota_status, release_quota, reserve_quota
 
 router = APIRouter(prefix="/quota", tags=["quota"])
+
+
+@router.get("/status", response_model=QuotaStatusResponse)
+async def read_quota_status(
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> QuotaStatusResponse:
+    """Return today's used and remaining export quota for the signed-in user."""
+    return await get_quota_status(
+        session=session,
+        user_id=current_user.user_id,
+        email=current_user.email,
+        settings=settings,
+    )
 
 
 @router.post("/reserve", response_model=QuotaReserveResponse)

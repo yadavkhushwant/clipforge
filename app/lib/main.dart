@@ -39,11 +39,14 @@ class ClipForgeApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(appRouterProvider);
+    final rawMode =
+        ref.watch(userPreferencesProvider).value?.themeMode ?? 'dark';
 
     return MaterialApp.router(
       title: 'ClipForge',
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
+      themeMode: parseThemeMode(rawMode),
       routerConfig: router,
     );
   }

@@ -151,16 +151,54 @@ class HighlightsController extends Notifier<HighlightsState> {
     );
   }
 
-  /// Applies saved home defaults (mode and default clip length) when present.
+  /// Applies saved studio clip-length default and prefers AI Deep Scan when
+  /// the user has access and a downloaded model, otherwise Quick Scan.
+  Future<void> initForCurrentVideo() async {
+    final prefs = ref.read(userPreferencesProvider).value;
+    final defaultLen = prefs?.defaultClipLengthSeconds;
+    final slmReady = await ref
+        .read(slmDetectorProvider)
+        .isReadyForSlmDetection();
+    if (!ref.mounted) {
+      return;
+    }
+    final preferredMode = slmReady
+        ? HighlightMode.slm
+        : HighlightMode.algorithmic;
+    state = state.copyWith(
+      requestedMode: preferredMode,
+      effectiveMode: preferredMode,
+      selectedClipLengthSeconds: defaultLen,
+      clearSelectedClipLength: defaultLen == null,
+      clearFallbackNotice: true,
+    );
+    await detectFromCurrentIngest();
+  }
+
+  /// Cancels an active AI Deep Scan and immediately runs Quick Scan instead.
+  Future<void> cancelAiAndRunQuickScan() async {
+    await ref.read(slmDetectorProvider).cancelActiveDetection();
+    if (!ref.mounted) {
+      return;
+    }
+    state = state.copyWith(
+      requestedMode: HighlightMode.algorithmic,
+      effectiveMode: HighlightMode.algorithmic,
+      isDetecting: false,
+      clearFallbackNotice: true,
+      clearError: true,
+    );
+    await detectFromCurrentIngest();
+  }
+
+  /// Applies saved home defaults (clip length) when present.
   Future<void> syncWithStudioDefaults({bool rerun = false}) async {
     final prefs = ref.read(userPreferencesProvider).value;
     if (prefs == null) {
       return;
     }
-    final defaultMode = parseHighlightMode(prefs.defaultHighlightMode);
     final defaultLen = prefs.defaultClipLengthSeconds;
     state = state.copyWith(
-      requestedMode: defaultMode,
       selectedClipLengthSeconds: defaultLen,
       clearSelectedClipLength: defaultLen == null,
       clearFallbackNotice: true,
@@ -171,6 +209,12 @@ class HighlightsController extends Notifier<HighlightsState> {
   }
 
   Future<void> setMode(HighlightMode mode) async {
+    if (state.isDetecting &&
+        state.requestedMode == HighlightMode.slm &&
+        mode == HighlightMode.algorithmic) {
+      await cancelAiAndRunQuickScan();
+      return;
+    }
     if (state.requestedMode == mode) {
       return;
     }
@@ -412,6 +456,8 @@ class HighlightsController extends Notifier<HighlightsState> {
 
     final captionsEnabled = prefs.defaultCaptionsEnabled;
     final captionStyle = parseCaptionStyle(prefs.defaultCaptionStyle);
+    final captionColor = parseCaptionColor(prefs.defaultCaptionColor);
+    final captionBg = parseCaptionBackground(prefs.defaultCaptionBg);
     final dir = await ref.read(ingestDirectoryResolverProvider)();
     final renderer = ref.read(videoRendererProvider);
     final exporter = ref.read(mediaExporterProvider);
@@ -496,6 +542,8 @@ class HighlightsController extends Notifier<HighlightsState> {
         captions: ingest.loadedCaptions?.cues ?? const [],
         captionsEnabled: captionsEnabled,
         captionStyle: captionStyle,
+        captionColor: captionColor,
+        captionBackground: captionBg,
       );
 
       String? renderedPath;

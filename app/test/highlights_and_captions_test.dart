@@ -281,7 +281,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Burned-in Captions'), findsOneWidget);
+      await tester.ensureVisible(find.text('Captions'));
+      await tester.tap(find.text('Captions'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('On-Screen Captions'), findsOneWidget);
+      expect(find.text('Caption Preview'), findsOneWidget);
       expect(find.text('Boxed Pill'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Boxed Pill'));
@@ -290,6 +295,22 @@ void main() {
       expect(
         container.read(trimRenderControllerProvider).captionStyle,
         CaptionStyle.boxedPill,
+      );
+
+      await tester.ensureVisible(find.text('Cyan'));
+      await tester.tap(find.text('Cyan'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(trimRenderControllerProvider).captionColor,
+        CaptionColorPreset.cyan,
+      );
+
+      await tester.ensureVisible(find.text('Violet Pill'));
+      await tester.tap(find.text('Violet Pill'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(trimRenderControllerProvider).captionBackground,
+        CaptionBackgroundPreset.violetPill,
       );
 
       await tester.ensureVisible(find.byType(SwitchListTile));
@@ -301,7 +322,7 @@ void main() {
       );
       expect(
         find.text(
-          'Captions disabled for this export (source credit stays burned in).',
+          'Captions are hidden for this export (source credit still stays on screen).',
         ),
         findsOneWidget,
       );

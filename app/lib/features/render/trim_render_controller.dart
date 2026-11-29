@@ -7,11 +7,15 @@ import '../../core/logging/app_logger.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/highlights_controller.dart';
 import '../ingest/ingest_controller.dart';
-import '../settings/studio_defaults_sheet.dart';
+import 'caption_design.dart';
 import 'reel_render_runner.dart';
 
 export 'reel_render_runner.dart'
-    show mediaExporterProvider, savedReelsProvider, videoRendererProvider;
+    show
+        mediaExporterProvider,
+        savedProjectsProvider,
+        savedReelsProvider,
+        videoRendererProvider;
 
 enum TrimRenderStatus {
   idle,
@@ -32,6 +36,8 @@ class TrimRenderState {
     this.stageLabel = '',
     this.captionsEnabled = true,
     this.captionStyle = CaptionStyle.classicBold,
+    this.captionColor = CaptionColorPreset.yellow,
+    this.captionBackground = CaptionBackgroundPreset.translucent,
     this.outputPath,
     this.remainingQuota,
     this.quotaExceeded = false,
@@ -47,6 +53,8 @@ class TrimRenderState {
   final String stageLabel;
   final bool captionsEnabled;
   final CaptionStyle captionStyle;
+  final CaptionColorPreset captionColor;
+  final CaptionBackgroundPreset captionBackground;
   final String? outputPath;
   final int? remainingQuota;
   final bool quotaExceeded;
@@ -64,6 +72,8 @@ class TrimRenderState {
     String? stageLabel,
     bool? captionsEnabled,
     CaptionStyle? captionStyle,
+    CaptionColorPreset? captionColor,
+    CaptionBackgroundPreset? captionBackground,
     String? outputPath,
     bool clearOutputPath = false,
     int? remainingQuota,
@@ -82,6 +92,8 @@ class TrimRenderState {
       stageLabel: stageLabel ?? this.stageLabel,
       captionsEnabled: captionsEnabled ?? this.captionsEnabled,
       captionStyle: captionStyle ?? this.captionStyle,
+      captionColor: captionColor ?? this.captionColor,
+      captionBackground: captionBackground ?? this.captionBackground,
       outputPath: clearOutputPath ? null : (outputPath ?? this.outputPath),
       remainingQuota: remainingQuota ?? this.remainingQuota,
       quotaExceeded: quotaExceeded ?? this.quotaExceeded,
@@ -133,6 +145,12 @@ class TrimRenderController extends Notifier<TrimRenderState> {
       captionStyle: prefs != null
           ? parseCaptionStyle(prefs.defaultCaptionStyle)
           : CaptionStyle.classicBold,
+      captionColor: prefs != null
+          ? parseCaptionColor(prefs.defaultCaptionColor)
+          : CaptionColorPreset.yellow,
+      captionBackground: prefs != null
+          ? parseCaptionBackground(prefs.defaultCaptionBg)
+          : CaptionBackgroundPreset.translucent,
     );
   }
 
@@ -145,6 +163,8 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     state = state.copyWith(
       captionsEnabled: prefs.defaultCaptionsEnabled,
       captionStyle: parseCaptionStyle(prefs.defaultCaptionStyle),
+      captionColor: parseCaptionColor(prefs.defaultCaptionColor),
+      captionBackground: parseCaptionBackground(prefs.defaultCaptionBg),
     );
   }
 
@@ -207,6 +227,14 @@ class TrimRenderController extends Notifier<TrimRenderState> {
 
   void setCaptionStyle(CaptionStyle style) {
     state = state.copyWith(captionStyle: style);
+  }
+
+  void setCaptionColor(CaptionColorPreset color) {
+    state = state.copyWith(captionColor: color);
+  }
+
+  void setCaptionBackground(CaptionBackgroundPreset background) {
+    state = state.copyWith(captionBackground: background);
   }
 
   void updateVideoDuration(Duration actualDuration) {
@@ -307,6 +335,8 @@ class TrimRenderController extends Notifier<TrimRenderState> {
             captions: ingest.loadedCaptions?.cues ?? const [],
             captionsEnabled: state.captionsEnabled,
             captionStyle: state.captionStyle,
+            captionColor: state.captionColor,
+            captionBackground: state.captionBackground,
           ),
         );
 

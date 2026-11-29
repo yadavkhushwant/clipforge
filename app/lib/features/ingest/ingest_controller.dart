@@ -143,10 +143,7 @@ class IngestController extends Notifier<IngestState> {
       _downloadSub?.cancel();
     });
 
-    final ccDefault =
-        ref.watch(userPreferencesProvider).value?.creativeCommonsOnlyDefault ??
-        false;
-    return IngestState(creativeCommonsOnly: ccDefault);
+    return const IngestState();
   }
 
   void toggleCreativeCommons(bool value) {
@@ -205,7 +202,7 @@ class IngestController extends Notifier<IngestState> {
         isLoading: false,
         searchResults: results,
         errorMessage: results.isEmpty
-            ? 'No matching videos found. Try adjusting your query or Creative Commons filter.'
+            ? 'No matching videos found. Try different keywords.'
             : null,
       );
     } on IngestFailure catch (e) {
@@ -255,9 +252,27 @@ class IngestController extends Notifier<IngestState> {
       final topComments = await source.fetchTopComments(metadata.videoId);
 
       final dir = await ref.read(ingestDirectoryResolverProvider)();
-      final cached = await ref
-          .read(mediaStorageManagerProvider)
-          .findCachedSource(mediaDir: dir, videoId: metadata.videoId);
+      final storage = ref.read(mediaStorageManagerProvider);
+      await storage.saveProjectMetadata(
+        mediaDir: dir,
+        metadata: ProjectMetadata(
+          videoId: metadata.videoId,
+          title: metadata.title,
+          channelName: metadata.channelName,
+          durationSeconds: metadata.duration.inSeconds,
+          sourceType: 'youtube',
+          updatedAt: DateTime.now(),
+        ),
+      );
+      await storage.pruneOldSources(
+        mediaDir: dir,
+        keepVideoId: metadata.videoId,
+        maxCachedSources: 1,
+      );
+      final cached = await storage.findCachedSource(
+        mediaDir: dir,
+        videoId: metadata.videoId,
+      );
       if (cached != null) {
         AppLogger.info(
           'Ingest',
@@ -462,6 +477,27 @@ class IngestController extends Notifier<IngestState> {
           ? titleOverride.trim()
           : _titleFromFileName(picked.name);
       final localId = 'local_${DateTime.now().millisecondsSinceEpoch}';
+      final dir = await ref.read(ingestDirectoryResolverProvider)();
+      await ref
+          .read(mediaStorageManagerProvider)
+          .saveProjectMetadata(
+            mediaDir: dir,
+            metadata: ProjectMetadata(
+              videoId: localId,
+              title: cleanTitle,
+              channelName: credit,
+              durationSeconds: 0,
+              sourceType: 'local',
+              updatedAt: DateTime.now(),
+            ),
+          );
+      await ref
+          .read(mediaStorageManagerProvider)
+          .pruneOldSources(
+            mediaDir: dir,
+            keepVideoId: localId,
+            maxCachedSources: 1,
+          );
 
       AppLogger.info(
         'Ingest',
