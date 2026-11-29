@@ -311,12 +311,7 @@ class _SelectedVideoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDownloading = state.downloadStage == DownloadStage.downloading;
-    final isPausedOrFailed =
-        state.downloadStage == DownloadStage.paused ||
-        state.downloadStage == DownloadStage.failed;
     final isComplete = state.downloadStage == DownloadStage.completed;
-    final progress = state.progress;
 
     return Card(
       child: Padding(
@@ -327,13 +322,13 @@ class _SelectedVideoCard extends StatelessWidget {
             if (isComplete && state.downloadedFilePath != null) ...[
               ClipVideoPlayer(
                 filePath: state.downloadedFilePath,
-                maxHeight: 175,
+                maxHeight: 190,
               ),
               const SizedBox(height: 12),
             ] else if (state.previewUrl != null) ...[
               ClipVideoPlayer(
                 networkUrl: state.previewUrl,
-                maxHeight: 175,
+                maxHeight: 190,
                 autoPlay: true,
               ),
               const SizedBox(height: 12),
@@ -469,19 +464,9 @@ class _SelectedVideoCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 14),
-            if (progress != null) ...[
-              LinearProgressIndicator(value: progress.fraction),
-              const SizedBox(height: 6),
-              Text(_progressLabel(progress), style: theme.textTheme.bodySmall),
-              const SizedBox(height: 12),
-            ],
-            if (isDownloading)
-              OutlinedButton.icon(
-                onPressed: onPause,
-                icon: const Icon(Icons.pause),
-                label: const Text('Pause Download'),
-              )
-            else if (isComplete)
+            if (isComplete &&
+                state.isCachedDownload &&
+                video.channelId != 'local')
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -490,30 +475,15 @@ class _SelectedVideoCard extends StatelessWidget {
                   Chip(
                     avatar: const Icon(Icons.check_circle_outline, size: 16),
                     label: Text(
-                      video.channelId == 'local'
-                          ? 'Video ready on phone'
-                          : state.isCachedDownload
-                          ? 'Ready on phone (${_formatMb(state.cachedSizeBytes)})'
-                          : 'Saved on phone (${_formatMb(state.cachedSizeBytes)})',
+                      'Cached on phone (${_formatMb(state.cachedSizeBytes)})',
                     ),
                   ),
-                  if (state.isCachedDownload && video.channelId != 'local')
-                    TextButton.icon(
-                      onPressed: onRedownload,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: const Text('Re-download'),
-                    ),
+                  TextButton.icon(
+                    onPressed: onRedownload,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Refresh Source'),
+                  ),
                 ],
-              )
-            else
-              FilledButton.icon(
-                onPressed: onDownloadOrResume,
-                icon: Icon(
-                  isPausedOrFailed ? Icons.play_arrow : Icons.download,
-                ),
-                label: Text(
-                  isPausedOrFailed ? 'Resume Download' : 'Download Video',
-                ),
               ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -525,30 +495,26 @@ class _SelectedVideoCard extends StatelessWidget {
                     : 'Change Subtitles (.srt / .vtt)',
               ),
             ),
-            if (state.loadedCaptions != null || isComplete) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/highlights'),
-                      icon: const Icon(Icons.auto_awesome_outlined),
-                      label: const Text('Find Best Clips'),
-                    ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => context.push('/highlights'),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: const Text('Find Best Clips'),
                   ),
-                  if (isComplete) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => context.push('/trim-render'),
-                        icon: const Icon(Icons.content_cut),
-                        label: const Text('Open Editor'),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/trim-render'),
+                    icon: const Icon(Icons.content_cut),
+                    label: const Text('Open Editor'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -566,16 +532,5 @@ class _SelectedVideoCard extends StatelessWidget {
       return 'cached';
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
-  static String _progressLabel(DownloadProgress p) {
-    final receivedMb = (p.bytesReceived / (1024 * 1024)).toStringAsFixed(1);
-    final total = p.totalBytes;
-    if (total == null || total <= 0) {
-      return '$receivedMb MB downloaded';
-    }
-    final totalMb = (total / (1024 * 1024)).toStringAsFixed(1);
-    final pct = ((p.fraction ?? 0) * 100).round();
-    return '$receivedMb / $totalMb MB ($pct%)';
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/widgets/pipeline_progress_card.dart';
 import '../ingest/ingest_controller.dart';
 import '../ingest/media_storage_manager.dart';
 import '../render/clip_video_player.dart';
@@ -236,51 +237,67 @@ class _ProjectReelsSheetBody extends ConsumerWidget {
   ) async {
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(reel.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        content: SizedBox(
-          width: 320,
-          child: SingleChildScrollView(
-            child: ClipVideoPlayer(
-              filePath: reel.path,
-              targetAspectRatio: 9 / 16,
-              maxHeight: 340,
-              autoPlay: true,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          title: Text(reel.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: ClipVideoPlayer(
+                filePath: reel.path,
+                targetAspectRatio: 9 / 16,
+                maxHeight: 340,
+                autoPlay: true,
+              ),
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await ref
-                  .read(mediaStorageManagerProvider)
-                  .deleteSavedReel(reel.path);
-              ref.invalidate(savedReelsProvider);
-              ref.invalidate(savedProjectsProvider);
-              if (dialogContext.mounted) {
-                Navigator.of(dialogContext).pop();
-              }
-            },
-            child: const Text('Delete'),
-          ),
-          TextButton(
-            onPressed: () => _saveReel(context, ref, reel),
-            child: const Text('Save to Gallery'),
-          ),
-          FilledButton.tonal(
-            onPressed: () async {
-              await ref
-                  .read(mediaExporterProvider)
-                  .shareVideo(reel.path, text: 'Created with ClipForge');
-            },
-            child: const Text('Share'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+          actionsAlignment: MainAxisAlignment.spaceEvenly,
+          actions: [
+            ModalActionIconButton(
+              tooltip: 'Save to Gallery',
+              icon: Icons.save_alt,
+              backgroundColor: theme.colorScheme.secondaryContainer,
+              foregroundColor: theme.colorScheme.onSecondaryContainer,
+              onPressed: () => _saveReel(context, ref, reel),
+            ),
+            ModalActionIconButton(
+              tooltip: 'Share',
+              icon: Icons.share_outlined,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              foregroundColor: theme.colorScheme.onPrimaryContainer,
+              onPressed: () async {
+                await ref
+                    .read(mediaExporterProvider)
+                    .shareVideo(reel.path, text: 'Created with ClipForge');
+              },
+            ),
+            ModalActionIconButton(
+              tooltip: 'Delete',
+              icon: Icons.delete_outline,
+              backgroundColor: theme.colorScheme.errorContainer,
+              foregroundColor: theme.colorScheme.onErrorContainer,
+              onPressed: () async {
+                await ref
+                    .read(mediaStorageManagerProvider)
+                    .deleteSavedReel(reel.path);
+                ref.invalidate(savedReelsProvider);
+                ref.invalidate(savedProjectsProvider);
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
+            ),
+            ModalActionIconButton(
+              tooltip: 'Close',
+              icon: Icons.close,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              foregroundColor: theme.colorScheme.onSurfaceVariant,
+              onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+          ],
+        );
+      },
     );
   }
 }

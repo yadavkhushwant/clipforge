@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/video_renderer.dart';
+import '../../core/interfaces/youtube_source.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/providers/app_providers.dart';
 import '../highlights/highlights_controller.dart';
@@ -12,6 +13,7 @@ import 'reel_render_runner.dart';
 
 export 'reel_render_runner.dart'
     show
+        cachedSourcesProvider,
         mediaExporterProvider,
         savedProjectsProvider,
         savedReelsProvider,
@@ -63,6 +65,23 @@ class TrimRenderState {
 
   Duration get clipDuration => trimEnd - trimStart;
 
+  int get renderStepIndex {
+    if (status == TrimRenderStatus.completed ||
+        stageLabel.startsWith('Step 4/4') ||
+        progress >= 0.96) {
+      return 3;
+    }
+    if (stageLabel.startsWith('Step 3/4') || progress >= 0.52) {
+      return 2;
+    }
+    if (status == TrimRenderStatus.reservingQuota ||
+        stageLabel.startsWith('Step 2/4') ||
+        progress >= 0.45) {
+      return 1;
+    }
+    return 0;
+  }
+
   TrimRenderState copyWith({
     Duration? trimStart,
     Duration? trimEnd,
@@ -108,6 +127,23 @@ class TrimRenderController extends Notifier<TrimRenderState> {
   static const maxClipDuration = Duration(seconds: 60);
 
   StreamSubscription<RenderProgress>? _renderSub;
+  bool _prepCancelRequested = false;
+
+  /// Clears active output, errors, and progress when starting a new project.
+  Future<void> reset() async {
+    _prepCancelRequested = true;
+    await _renderSub?.cancel();
+    _renderSub = null;
+    state = TrimRenderState(
+      trimStart: Duration.zero,
+      trimEnd: const Duration(seconds: 20),
+      videoDuration: const Duration(seconds: 60),
+      captionsEnabled: state.captionsEnabled,
+      captionStyle: state.captionStyle,
+      captionColor: state.captionColor,
+      captionBackground: state.captionBackground,
+    );
+  }
 
   @override
   TrimRenderState build() {
@@ -275,19 +311,79 @@ class TrimRenderController extends Notifier<TrimRenderState> {
 
     final ingest = ref.read(ingestControllerProvider);
     final video = ingest.selectedVideo;
-    final sourcePath = ingest.downloadedFilePath;
-    if (video == null || sourcePath == null || sourcePath.isEmpty) {
+    if (video == null) {
       state = state.copyWith(
         status: TrimRenderStatus.failed,
-        errorMessage: 'Download the source video on device before rendering.',
+        errorMessage: 'Select a video first before rendering.',
       );
       return;
     }
 
+    _prepCancelRequested = false;
+    var sourcePath = ingest.downloadedFilePath;
+    if (sourcePath == null || sourcePath.isEmpty) {
+      state = state.copyWith(
+        status: TrimRenderStatus.rendering,
+        progress: 0.02,
+        stageLabel: 'Step 1/4 • Preparing source video...',
+        quotaExceeded: false,
+        clearError: true,
+        clearInfo: true,
+        clearOutputPath: true,
+      );
+      try {
+        sourcePath = await ref
+            .read(ingestControllerProvider.notifier)
+            .prepareSourceForExport(
+              onProgress: (frac) {
+                if (_prepCancelRequested || !ref.mounted) {
+                  return;
+                }
+                final pct = (frac * 100).round();
+                state = state.copyWith(
+                  progress: (frac * 0.45).clamp(0.02, 0.45),
+                  stageLabel: 'Step 1/4 • Preparing source video ($pct%)...',
+                );
+              },
+            );
+      } catch (e) {
+        if (!ref.mounted) {
+          return;
+        }
+        final isCancelled =
+            _prepCancelRequested ||
+            (e is IngestFailure && e.kind == IngestFailureKind.cancelled);
+        state = state.copyWith(
+          status: isCancelled
+              ? TrimRenderStatus.cancelled
+              : TrimRenderStatus.failed,
+          errorMessage: isCancelled
+              ? 'Render cancelled.'
+              : (e is IngestFailure
+                    ? e.userMessage
+                    : 'Could not prepare source video: $e'),
+        );
+        return;
+      }
+      if (sourcePath == null || sourcePath.isEmpty || _prepCancelRequested) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            status: _prepCancelRequested
+                ? TrimRenderStatus.cancelled
+                : TrimRenderStatus.failed,
+            errorMessage: _prepCancelRequested
+                ? 'Render cancelled.'
+                : 'Source video file could not be prepared.',
+          );
+        }
+        return;
+      }
+    }
+
     state = state.copyWith(
       status: TrimRenderStatus.reservingQuota,
-      progress: 0.0,
-      stageLabel: 'Verifying daily render quota...',
+      progress: 0.46,
+      stageLabel: 'Step 2/4 • Preparing captions & export pass...',
       quotaExceeded: false,
       clearError: true,
       clearInfo: true,
@@ -318,8 +414,8 @@ class TrimRenderController extends Notifier<TrimRenderState> {
     unawaited(_renderSub?.cancel());
     state = state.copyWith(
       status: TrimRenderStatus.rendering,
-      progress: 0.0,
-      stageLabel: 'Preparing 9:16 reframe...',
+      progress: 0.52,
+      stageLabel: 'Step 3/4 • Rendering 9:16 vertical reel...',
     );
 
     final stream = ref
@@ -344,13 +440,18 @@ class TrimRenderController extends Notifier<TrimRenderState> {
       (event) async {
         if (!event.isComplete) {
           state = state.copyWith(
-            progress: event.fraction,
-            stageLabel: renderStageLabel(event.stage),
+            progress: (0.52 + event.fraction * 0.43).clamp(0.52, 0.95),
+            stageLabel: 'Step 3/4 • ${renderStageLabel(event.stage)}',
             status: TrimRenderStatus.rendering,
           );
           return;
         }
 
+        state = state.copyWith(
+          progress: 0.97,
+          stageLabel: 'Step 4/4 • Finalizing & saving reel...',
+          status: TrimRenderStatus.rendering,
+        );
         final committed = await commitSingleClipQuota(
           ref,
           reservationId,
@@ -403,6 +504,8 @@ class TrimRenderController extends Notifier<TrimRenderState> {
   }
 
   Future<void> cancelRender() async {
+    _prepCancelRequested = true;
+    ref.read(ingestControllerProvider.notifier).cancelSourcePreparation();
     await ref.read(videoRendererProvider).cancelActiveRender();
   }
 

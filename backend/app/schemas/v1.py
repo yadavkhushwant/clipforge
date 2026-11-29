@@ -1,8 +1,11 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from app.core.config import TierLimits
 
 
 class TierLimitsSchema(BaseModel):
@@ -10,6 +13,22 @@ class TierLimitsSchema(BaseModel):
     daily_render_limit: int
     max_resolution: int
     slm_unlocked: bool
+    name: str = ""
+    description: str = ""
+    features: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_tier_limits(cls, limits: "TierLimits") -> "TierLimitsSchema":
+        """Build API schema from a resolved TierLimits dataclass."""
+        return cls(
+            tier=limits.tier,  # type: ignore[arg-type]
+            daily_render_limit=limits.daily_render_limit,
+            max_resolution=limits.max_resolution,
+            slm_unlocked=limits.slm_unlocked,
+            name=limits.name,
+            description=limits.description,
+            features=list(limits.features),
+        )
 
 
 class SlmModelConfigSchema(BaseModel):

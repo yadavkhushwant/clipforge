@@ -6,6 +6,7 @@ import 'package:clipforge/core/providers/app_providers.dart';
 import 'package:clipforge/features/ingest/ingest_controller.dart';
 import 'package:clipforge/features/ingest/ingest_screen.dart';
 import 'package:clipforge/features/ingest/media_storage_manager.dart';
+import 'package:clipforge/features/settings/storage_management_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,25 @@ class _FakeMediaStorageManager implements MediaStorageManager {
   }
 
   @override
+  Future<List<CachedSourceInfo>> listCachedSources({
+    required String mediaDir,
+  }) async => cached != null ? [cached!] : const [];
+
+  @override
+  Future<void> deleteCachedSourceFile(String path) async {
+    deleted = true;
+    cached = null;
+  }
+
+  @override
+  Future<int> clearAllCachedSources({required String mediaDir}) async {
+    final had = cached != null ? 1 : 0;
+    deleted = true;
+    cached = null;
+    return had;
+  }
+
+  @override
   Future<void> saveProjectMetadata({
     required String mediaDir,
     required ProjectMetadata metadata,
@@ -109,6 +129,9 @@ class _FakeMediaStorageManager implements MediaStorageManager {
 
   @override
   Future<void> deleteSavedReel(String path) async {}
+
+  @override
+  Future<int> deleteAllSavedReels({required String mediaDir}) async => 0;
 
   @override
   Future<void> deleteProject({
@@ -228,17 +251,19 @@ void main() {
 
       // Reuses existing cached file without calling downloadVideoStream
       expect(source.downloadCalls, 0);
-      expect(find.text('Ready on phone (2.0 MB)'), findsOneWidget);
-      expect(find.text('Re-download'), findsOneWidget);
+      expect(find.text('Cached on phone (2.0 MB)'), findsOneWidget);
+      expect(find.text('Refresh Source'), findsOneWidget);
+      expect(find.text('Find Best Clips'), findsOneWidget);
+      expect(find.text('Open Editor'), findsOneWidget);
 
-      // Explicit Re-download deletes old source and downloads fresh
-      await tester.ensureVisible(find.text('Re-download'));
-      await tester.tap(find.text('Re-download'));
+      // Explicit Refresh Source deletes old source and downloads fresh
+      await tester.ensureVisible(find.text('Refresh Source'));
+      await tester.tap(find.text('Refresh Source'));
       await tester.pumpAndSettle();
 
       expect(storage.deleted, isTrue);
       expect(source.downloadCalls, 1);
-      expect(find.text('Saved on phone (cached)'), findsOneWidget);
+      expect(find.text('Find Best Clips'), findsOneWidget);
     },
   );
 
@@ -295,6 +320,85 @@ void main() {
       final remaining = await manager.listVideoProjects(mediaDir: tempDir.path);
       expect(remaining, hasLength(1));
       expect(remaining.single.videoId, 'vidBeta');
+    },
+  );
+
+  testWidgets(
+    'StorageManagementCard and sheet show details and delete cached sources and reels',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'clipforge_storage_ui_',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      const manager = DeviceMediaStorageManager();
+      await manager.saveProjectMetadata(
+        mediaDir: tempDir.path,
+        metadata: ProjectMetadata(
+          videoId: 'srcVid01',
+          title: 'Keynote Deep Dive',
+          channelName: '@KeynoteCreator',
+          updatedAt: DateTime(2026, 11, 29, 12),
+        ),
+      );
+      File(
+        '${tempDir.path}/srcVid01.mp4',
+      ).writeAsBytesSync(List.filled(2048, 5));
+      File(
+        '${tempDir.path}/reel_srcVid01_0_20.mp4',
+      ).writeAsBytesSync(List.filled(4096, 7));
+
+      final sources = await manager.listCachedSources(mediaDir: tempDir.path);
+      expect(sources, hasLength(1));
+      expect(sources.single.title, 'Keynote Deep Dive');
+      expect(sources.single.channelName, '@KeynoteCreator');
+      expect(sources.single.isPartial, isFalse);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ingestDirectoryResolverProvider.overrideWithValue(
+              () async => tempDir.path,
+            ),
+            authUserProvider.overrideWithValue(const AsyncData(null)),
+            userPreferencesProvider.overrideWith(() => _FixedUserPrefs()),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: StorageManagementCard()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Storage Management'), findsOneWidget);
+      expect(find.textContaining('Source cache: 1 video(s)'), findsOneWidget);
+      expect(find.textContaining('Exported reels: 1 reel(s)'), findsOneWidget);
+
+      await tester.tap(find.text('Manage Storage'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cached Source Videos (1)'), findsOneWidget);
+      expect(find.text('Exported Reels (1)'), findsOneWidget);
+      expect(find.text('Keynote Deep Dive'), findsNWidgets(2));
+      expect(find.textContaining('srcVid01.mp4'), findsOneWidget);
+      expect(find.textContaining('reel_srcVid01_0_20.mp4'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Delete cached video'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cached Source Videos (0)'), findsOneWidget);
+      expect(File('${tempDir.path}/srcVid01.mp4').existsSync(), isFalse);
+
+      await tester.tap(find.byTooltip('Delete reel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Exported Reels (0)'), findsOneWidget);
+      expect(
+        File('${tempDir.path}/reel_srcVid01_0_20.mp4').existsSync(),
+        isFalse,
+      );
     },
   );
 }

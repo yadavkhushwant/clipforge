@@ -7,6 +7,7 @@ import '../../core/interfaces/video_renderer.dart';
 import '../../core/interfaces/youtube_source.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/widgets/pipeline_progress_card.dart';
 import '../../core/widgets/quota_status_badge.dart';
 import '../ingest/ingest_controller.dart';
 import '../render/clip_video_player.dart';
@@ -32,7 +33,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
       _hooksController.text = ref
           .read(highlightsControllerProvider)
           .customHooksRaw;
-      await notifier.initForCurrentVideo();
+      await notifier.syncForCurrentVideo();
     });
   }
 
@@ -101,7 +102,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               ),
             const SizedBox(height: 10),
             StudioDefaultsSummaryCard(
-              title: 'Reel Presets',
+              title: 'Reel Settings',
               enabled: !busy,
               onChanged: () => controller.syncWithStudioDefaults(rerun: true),
             ),
@@ -202,6 +203,27 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              await controller.applyCustomOptions(
+                                customHooksRaw: _hooksController.text,
+                              );
+                              if (!ref
+                                  .read(highlightsControllerProvider)
+                                  .hasScannedCurrentVideo) {
+                                await controller.detectFromCurrentIngest();
+                              }
+                            },
+                      icon: const Icon(Icons.auto_awesome),
+                      label: Text(
+                        state.hasScannedCurrentVideo
+                            ? 'Scan Again'
+                            : 'Find Best Clips',
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -229,34 +251,31 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
             ],
             if (state.isDetecting) ...[
               const SizedBox(height: 14),
-              Card(
-                color: theme.colorScheme.surfaceContainerLow,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 10),
-                      Text(
-                        state.requestedMode == HighlightMode.slm
-                            ? 'AI Deep Scan is analyzing key moments on device...'
-                            : 'Quick Scan is finding top moments on device...',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (canSwitchToQuickMidAi) ...[
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: controller.cancelAiAndRunQuickScan,
-                          icon: const Icon(Icons.bolt),
-                          label: const Text('Switch to Quick Scan'),
-                        ),
+              PipelineProgressCard(
+                title: state.requestedMode == HighlightMode.slm
+                    ? 'AI Deep Scan'
+                    : 'Quick Scan',
+                steps: state.requestedMode == HighlightMode.slm
+                    ? const [
+                        'Load on-device AI model',
+                        'Analyze transcript segments',
+                        'Rank top vertical clips',
+                      ]
+                    : const [
+                        'Prepare transcript & comments',
+                        'Score hooks & engagement peaks',
+                        'Select top vertical clips',
                       ],
-                    ],
-                  ),
-                ),
+                activeStepIndex: state.scanStepIndex,
+                progress: state.scanProgress,
+                statusDetail: state.scanStageLabel,
+                action: canSwitchToQuickMidAi
+                    ? OutlinedButton.icon(
+                        onPressed: controller.cancelAiAndRunQuickScan,
+                        icon: const Icon(Icons.bolt),
+                        label: const Text('Switch to Quick Scan'),
+                      )
+                    : null,
               ),
             ],
             if (state.errorMessage != null) ...[
@@ -286,11 +305,37 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                 ),
               ),
             ],
-            if (!state.isDetecting && state.candidates.isEmpty) ...[
+            if (!state.isDetecting &&
+                !state.hasScannedCurrentVideo &&
+                state.candidates.isEmpty) ...[
+              const SizedBox(height: 18),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.tune_outlined,
+                        size: 32,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Select Quick Scan or AI Deep Scan above, then tap Find Best Clips.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else if (!state.isDetecting && state.candidates.isEmpty) ...[
               const SizedBox(height: 24),
               const Center(
                 child: Text(
-                  'No clip suggestions yet. Make sure captions or video duration finished loading.',
+                  'No clip suggestions found. Make sure captions or video duration finished loading.',
                 ),
               ),
             ],
@@ -330,16 +375,15 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   state.candidates[i].start,
                   state.candidates[i].end,
                 ),
-                selected: i == state.selectedIndex,
                 checked: state.isCandidateChecked(i),
                 busy: state.isBatchRendering,
                 onToggleCheck: () => controller.toggleCandidateChecked(i),
-                onTap: () => controller.selectCandidate(i),
                 onPreview: () => _showCandidatePreviewDialog(
                   context: context,
                   index: i,
                   candidate: state.candidates[i],
                   videoPath: ingest.downloadedFilePath,
+                  previewUrl: ingest.previewUrl,
                   channelName: ingest.selectedVideo?.channelName ?? '',
                   cues: ingest.loadedCaptions?.cues ?? const [],
                   captionsEnabled: prefs.defaultCaptionsEnabled,
@@ -358,53 +402,23 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
               ),
             if (state.isBatchRendering) ...[
               const SizedBox(height: 16),
-              Card(
-                color: theme.colorScheme.primaryContainer.withValues(
-                  alpha: 0.45,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Exporting Reel ${state.batchCurrentClip} of ${state.batchTotalClips}',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '${(state.batchCurrentProgress * 100).round()}%',
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      LinearProgressIndicator(
-                        value: state.batchCurrentProgress,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        state.batchStageLabel,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 10),
-                      OutlinedButton.icon(
-                        onPressed: controller.cancelBatchRender,
-                        icon: const Icon(Icons.stop_circle_outlined),
-                        label: const Text('Cancel Batch'),
-                      ),
-                    ],
-                  ),
+              PipelineProgressCard(
+                title: state.batchCurrentClip > 0
+                    ? 'Exporting Reel ${state.batchCurrentClip} of ${state.batchTotalClips}'
+                    : 'Preparing ${state.batchTotalClips}-Reel Export',
+                steps: const [
+                  'Prepare source video',
+                  'Verify export pass & captions',
+                  'Render vertical 9:16 reels',
+                  'Finalize & save to gallery',
+                ],
+                activeStepIndex: state.batchStepIndex,
+                progress: state.batchCurrentProgress,
+                statusDetail: state.batchStageLabel,
+                action: OutlinedButton.icon(
+                  onPressed: controller.cancelBatchRender,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: const Text('Cancel Batch'),
                 ),
               ),
             ],
@@ -449,7 +463,12 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                               label: const Text('Preview Exported Reels'),
                             ),
                             OutlinedButton.icon(
-                              onPressed: () => context.go('/home'),
+                              onPressed: () async {
+                                await controller.finishAndClearProject();
+                                if (context.mounted) {
+                                  context.go('/home');
+                                }
+                              },
                               icon: const Icon(Icons.video_collection_outlined),
                               label: const Text('View in Projects'),
                             ),
@@ -480,14 +499,6 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              if (state.selectedCandidate != null) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/trim-render'),
-                  icon: const Icon(Icons.content_cut),
-                  label: const Text('Open Selected Clip in Editor'),
-                ),
-              ],
             ],
           ],
         ),
@@ -513,6 +524,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
     required int index,
     required HighlightCandidate candidate,
     required String? videoPath,
+    required String? previewUrl,
     required String channelName,
     required List<CaptionCue> cues,
     required bool captionsEnabled,
@@ -522,6 +534,9 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
     required VoidCallback onEditInStudio,
   }) async {
     final snippet = _snippetForWindow(cues, candidate.start, candidate.end);
+    final hasPlayable =
+        (videoPath != null && videoPath.isNotEmpty) ||
+        (previewUrl != null && previewUrl.isNotEmpty);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -537,9 +552,14 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (videoPath != null && videoPath.isNotEmpty)
+                    if (hasPlayable)
                       ClipVideoPlayer(
-                        filePath: videoPath,
+                        filePath: (videoPath != null && videoPath.isNotEmpty)
+                            ? videoPath
+                            : null,
+                        networkUrl: (videoPath == null || videoPath.isEmpty)
+                            ? previewUrl
+                            : null,
                         trimStart: candidate.start,
                         trimEnd: candidate.end,
                         maxHeight: 210,
@@ -554,7 +574,7 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Text(
-                          'Download the source video on the import screen to watch a live preview.',
+                          'Loading stream preview for this clip...',
                         ),
                       ),
                     const SizedBox(height: 10),
@@ -607,26 +627,42 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
                 ),
               ),
             ),
+            actionsAlignment: MainAxisAlignment.spaceEvenly,
             actions: [
-              TextButton(
+              ModalActionIconButton(
+                tooltip: currentChecked
+                    ? 'Included in Batch'
+                    : 'Include in Batch',
+                icon: currentChecked
+                    ? Icons.playlist_add_check
+                    : Icons.playlist_add,
+                backgroundColor: currentChecked
+                    ? theme.colorScheme.secondaryContainer
+                    : theme.colorScheme.surfaceContainerHighest,
+                foregroundColor: currentChecked
+                    ? theme.colorScheme.onSecondaryContainer
+                    : theme.colorScheme.onSurfaceVariant,
                 onPressed: () {
                   onToggleCheck();
                   setDialogState(() => currentChecked = !currentChecked);
                 },
-                child: Text(
-                  currentChecked ? 'Included in Batch' : 'Include in Batch',
-                ),
               ),
-              OutlinedButton(
+              ModalActionIconButton(
+                tooltip: 'Studio Edit',
+                icon: Icons.tune,
+                backgroundColor: theme.colorScheme.primaryContainer,
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
                 onPressed: () {
                   Navigator.of(dialogContext).pop();
                   onEditInStudio();
                 },
-                child: const Text('Studio Edit'),
               ),
-              FilledButton(
+              ModalActionIconButton(
+                tooltip: 'Close',
+                icon: Icons.close,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Close'),
               ),
             ],
           ),
@@ -643,45 +679,52 @@ class _HighlightsScreenState extends ConsumerState<HighlightsScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text('Exported Reel ${activeIdx + 1} of ${paths.length}'),
-          content: SizedBox(
-            width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipVideoPlayer(
-                  key: ValueKey(paths[activeIdx]),
-                  filePath: paths[activeIdx],
-                  targetAspectRatio: 9 / 16,
-                  maxHeight: 320,
-                  autoPlay: true,
-                ),
-                if (paths.length > 1) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (var i = 0; i < paths.length; i++)
-                        ChoiceChip(
-                          label: Text('#${i + 1}'),
-                          selected: activeIdx == i,
-                          onSelected: (_) =>
-                              setDialogState(() => activeIdx = i),
-                        ),
-                    ],
+        builder: (context, setDialogState) {
+          final theme = Theme.of(context);
+          return AlertDialog(
+            title: Text('Exported Reel ${activeIdx + 1} of ${paths.length}'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipVideoPlayer(
+                    key: ValueKey(paths[activeIdx]),
+                    filePath: paths[activeIdx],
+                    targetAspectRatio: 9 / 16,
+                    maxHeight: 320,
+                    autoPlay: true,
                   ),
+                  if (paths.length > 1) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (var i = 0; i < paths.length; i++)
+                          ChoiceChip(
+                            label: Text('#${i + 1}'),
+                            selected: activeIdx == i,
+                            onSelected: (_) =>
+                                setDialogState(() => activeIdx = i),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Done'),
-            ),
-          ],
-        ),
+            actionsAlignment: MainAxisAlignment.end,
+            actions: [
+              ModalActionIconButton(
+                tooltip: 'Close',
+                icon: Icons.close,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -692,11 +735,9 @@ class _CandidateCard extends StatelessWidget {
     required this.index,
     required this.candidate,
     required this.captionSnippet,
-    required this.selected,
     required this.checked,
     required this.busy,
     required this.onToggleCheck,
-    required this.onTap,
     required this.onPreview,
     required this.onEditInStudio,
   });
@@ -704,11 +745,9 @@ class _CandidateCard extends StatelessWidget {
   final int index;
   final HighlightCandidate candidate;
   final String captionSnippet;
-  final bool selected;
   final bool checked;
   final bool busy;
   final VoidCallback onToggleCheck;
-  final VoidCallback onTap;
   final VoidCallback onPreview;
   final VoidCallback onEditInStudio;
 
@@ -724,170 +763,163 @@ class _CandidateCard extends StatelessWidget {
         .toList();
 
     final borderColor = checked
-        ? theme.colorScheme.primary.withValues(alpha: selected ? 0.9 : 0.45)
+        ? theme.colorScheme.primary.withValues(alpha: 0.45)
         : theme.colorScheme.outlineVariant;
 
     return Card(
       margin: const EdgeInsets.only(top: 12),
       elevation: checked ? 2 : 0,
-      color: selected
-          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35)
-          : (checked
-                ? theme.colorScheme.surfaceContainerLow
-                : theme.colorScheme.surface),
+      color: checked
+          ? theme.colorScheme.surfaceContainerLow
+          : theme.colorScheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: borderColor, width: selected ? 1.8 : 1.0),
+        side: BorderSide(color: borderColor),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Checkbox(
-                    value: checked,
-                    onChanged: busy ? null : (_) => onToggleCheck(),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Checkbox(
+                  value: checked,
+                  onChanged: busy ? null : (_) => onToggleCheck(),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '#${index + 1}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onPrimaryContainer,
                     ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${_fmt(candidate.start)} → ${_fmt(candidate.end)} • ${candidate.duration.inSeconds}s',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
                     ),
-                    child: Text(
-                      '#${index + 1}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.local_fire_department_outlined,
+                        size: 14,
+                        color: theme.colorScheme.onSecondaryContainer,
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${_fmt(candidate.start)} → ${_fmt(candidate.end)} • ${candidate.duration.inSeconds}s',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.local_fire_department_outlined,
-                          size: 14,
+                      const SizedBox(width: 4),
+                      Text(
+                        '$scorePct%',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSecondaryContainer,
                         ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '$scorePct%',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.onSecondaryContainer,
-                          ),
-                        ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      minHeight: 5,
+                      value: candidate.score.clamp(0.05, 1.0),
                     ),
                   ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        minHeight: 5,
-                        value: candidate.score.clamp(0.05, 1.0),
-                      ),
+                  const SizedBox(height: 10),
+                  Text(
+                    candidate.title ?? 'Clip #${index + 1}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(height: 10),
+                  ),
+                  if (captionSnippet.isNotEmpty &&
+                      captionSnippet != (candidate.title ?? '')) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      candidate.title ?? 'Clip #${index + 1}',
+                      '"$captionSnippet"',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
                       ),
                     ),
-                    if (captionSnippet.isNotEmpty &&
-                        captionSnippet != (candidate.title ?? '')) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '"$captionSnippet"',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ],
-                    if (reasons.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (final r in reasons)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    theme.colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(r, style: theme.textTheme.labelSmall),
-                            ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
+                  ],
+                  if (reasons.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
                       children: [
-                        OutlinedButton.icon(
-                          onPressed: onPreview,
-                          icon: const Icon(Icons.play_circle_outline, size: 18),
-                          label: const Text('Preview'),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          onPressed: busy ? null : onEditInStudio,
-                          icon: const Icon(Icons.tune, size: 18),
-                          label: const Text('Studio Edit'),
-                        ),
+                        for (final r in reasons)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(r, style: theme.textTheme.labelSmall),
+                          ),
                       ],
                     ),
                   ],
-                ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: onPreview,
+                        icon: const Icon(Icons.play_circle_outline, size: 18),
+                        label: const Text('Preview'),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        onPressed: busy ? null : onEditInStudio,
+                        icon: const Icon(Icons.tune, size: 18),
+                        label: const Text('Studio Edit'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

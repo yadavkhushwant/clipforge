@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/highlight_detector.dart';
 import '../../core/interfaces/video_renderer.dart';
+import '../../core/interfaces/youtube_source.dart';
 import '../../core/logging/app_logger.dart';
 import '../../core/providers/app_providers.dart';
 import '../ingest/ingest_controller.dart';
@@ -18,9 +19,14 @@ final algorithmicDetectorProvider = Provider<HighlightDetector>(
 
 class HighlightsState {
   const HighlightsState({
+    this.activeVideoId,
+    this.hasScannedCurrentVideo = false,
     this.requestedMode = HighlightMode.algorithmic,
     this.effectiveMode = HighlightMode.algorithmic,
     this.isDetecting = false,
+    this.scanStepIndex = 0,
+    this.scanProgress = 0.0,
+    this.scanStageLabel = '',
     this.candidates = const [],
     this.selectedIndex = 0,
     this.selectedIndices = const {},
@@ -39,9 +45,14 @@ class HighlightsState {
     this.batchSummaryMessage,
   });
 
+  final String? activeVideoId;
+  final bool hasScannedCurrentVideo;
   final HighlightMode requestedMode;
   final HighlightMode effectiveMode;
   final bool isDetecting;
+  final int scanStepIndex;
+  final double scanProgress;
+  final String scanStageLabel;
   final List<HighlightCandidate> candidates;
   final int selectedIndex;
   final Set<int> selectedIndices;
@@ -79,10 +90,32 @@ class HighlightsState {
       if (selectedIndices.contains(i)) candidates[i],
   ];
 
+  int get batchStepIndex {
+    if (batchStageLabel.startsWith('Step 4/4') ||
+        batchCurrentProgress >= 0.96) {
+      return 3;
+    }
+    if (batchStageLabel.startsWith('Step 3/4') ||
+        batchCurrentProgress >= 0.40) {
+      return 2;
+    }
+    if (batchStageLabel.startsWith('Step 2/4') ||
+        batchCurrentProgress >= 0.36) {
+      return 1;
+    }
+    return 0;
+  }
+
   HighlightsState copyWith({
+    String? activeVideoId,
+    bool clearActiveVideoId = false,
+    bool? hasScannedCurrentVideo,
     HighlightMode? requestedMode,
     HighlightMode? effectiveMode,
     bool? isDetecting,
+    int? scanStepIndex,
+    double? scanProgress,
+    String? scanStageLabel,
     List<HighlightCandidate>? candidates,
     int? selectedIndex,
     Set<int>? selectedIndices,
@@ -105,9 +138,17 @@ class HighlightsState {
     bool clearBatchSummary = false,
   }) {
     return HighlightsState(
+      activeVideoId: clearActiveVideoId
+          ? null
+          : (activeVideoId ?? this.activeVideoId),
+      hasScannedCurrentVideo:
+          hasScannedCurrentVideo ?? this.hasScannedCurrentVideo,
       requestedMode: requestedMode ?? this.requestedMode,
       effectiveMode: effectiveMode ?? this.effectiveMode,
       isDetecting: isDetecting ?? this.isDetecting,
+      scanStepIndex: scanStepIndex ?? this.scanStepIndex,
+      scanProgress: scanProgress ?? this.scanProgress,
+      scanStageLabel: scanStageLabel ?? this.scanStageLabel,
       candidates: candidates ?? this.candidates,
       selectedIndex: selectedIndex ?? this.selectedIndex,
       selectedIndices: selectedIndices ?? this.selectedIndices,
@@ -140,20 +181,53 @@ class HighlightsController extends Notifier<HighlightsState> {
 
   @override
   HighlightsState build() {
+    ref.listen<String?>(
+      ingestControllerProvider.select((s) => s.selectedVideo?.videoId),
+      (_, nextVideoId) {
+        if (nextVideoId != state.activeVideoId) {
+          resetForNewVideo(videoId: nextVideoId);
+        }
+      },
+    );
     final prefs = ref.read(userPreferencesProvider).value;
     final defaultMode = prefs != null
         ? parseHighlightMode(prefs.defaultHighlightMode)
         : HighlightMode.algorithmic;
     return HighlightsState(
+      activeVideoId: ref.read(ingestControllerProvider).selectedVideo?.videoId,
       requestedMode: defaultMode,
       effectiveMode: defaultMode,
       selectedClipLengthSeconds: prefs?.defaultClipLengthSeconds,
     );
   }
 
-  /// Applies saved studio clip-length default and prefers AI Deep Scan when
-  /// the user has access and a downloaded model, otherwise Quick Scan.
-  Future<void> initForCurrentVideo() async {
+  /// Clears previous candidates, batch results, and errors when switching
+  /// videos or starting a new project.
+  void resetForNewVideo({String? videoId}) {
+    _detectionEpoch++;
+    _batchCancelRequested = false;
+    final prefs = ref.read(userPreferencesProvider).value;
+    state = HighlightsState(
+      activeVideoId: videoId,
+      hasScannedCurrentVideo: false,
+      requestedMode: state.requestedMode,
+      effectiveMode: state.requestedMode,
+      selectedClipLengthSeconds: prefs?.defaultClipLengthSeconds,
+    );
+  }
+
+  /// Prepares HighlightsScreen for the currently selected video by clearing stale
+  /// suggestions from older videos and pre-selecting the recommended scan mode
+  /// toggle without auto-running before the user chooses.
+  Future<void> syncForCurrentVideo() async {
+    final currentVideoId = ref
+        .read(ingestControllerProvider)
+        .selectedVideo
+        ?.videoId;
+    if (currentVideoId != state.activeVideoId) {
+      resetForNewVideo(videoId: currentVideoId);
+    }
+
     final prefs = ref.read(userPreferencesProvider).value;
     final defaultLen = prefs?.defaultClipLengthSeconds;
     final slmReady = await ref
@@ -162,16 +236,35 @@ class HighlightsController extends Notifier<HighlightsState> {
     if (!ref.mounted) {
       return;
     }
-    final preferredMode = slmReady
-        ? HighlightMode.slm
-        : HighlightMode.algorithmic;
-    state = state.copyWith(
-      requestedMode: preferredMode,
-      effectiveMode: preferredMode,
-      selectedClipLengthSeconds: defaultLen,
-      clearSelectedClipLength: defaultLen == null,
-      clearFallbackNotice: true,
-    );
+
+    if (!state.hasScannedCurrentVideo) {
+      final recommendedMode = slmReady
+          ? HighlightMode.slm
+          : HighlightMode.algorithmic;
+      state = state.copyWith(
+        activeVideoId: currentVideoId,
+        requestedMode: recommendedMode,
+        effectiveMode: recommendedMode,
+        selectedClipLengthSeconds: defaultLen,
+        clearSelectedClipLength: defaultLen == null,
+        clearFallbackNotice: true,
+      );
+    }
+
+    // Ensure streamable preview URL is ready in background if not downloaded yet.
+    final ingest = ref.read(ingestControllerProvider);
+    if (ingest.downloadedFilePath == null &&
+        ingest.previewUrl == null &&
+        currentVideoId != null) {
+      Future.microtask(
+        () => ref.read(ingestControllerProvider.notifier).ensurePreviewUrl(),
+      );
+    }
+  }
+
+  /// Backwards-compatible helper: prepares current video defaults and scans.
+  Future<void> initForCurrentVideo() async {
+    await syncForCurrentVideo();
     await detectFromCurrentIngest();
   }
 
@@ -219,7 +312,9 @@ class HighlightsController extends Notifier<HighlightsState> {
       return;
     }
     state = state.copyWith(requestedMode: mode, clearFallbackNotice: true);
-    await detectFromCurrentIngest();
+    if (state.hasScannedCurrentVideo) {
+      await detectFromCurrentIngest();
+    }
   }
 
   Future<void> applyCustomOptions({
@@ -233,7 +328,9 @@ class HighlightsController extends Notifier<HighlightsState> {
       clearSelectedClipLength: updateClipLength && clipLengthSeconds == null,
       clearFallbackNotice: true,
     );
-    await detectFromCurrentIngest();
+    if (state.hasScannedCurrentVideo) {
+      await detectFromCurrentIngest();
+    }
   }
 
   Future<void> detectFromCurrentIngest({
@@ -307,6 +404,11 @@ class HighlightsController extends Notifier<HighlightsState> {
     final detectionEpoch = ++_detectionEpoch;
     state = state.copyWith(
       isDetecting: true,
+      scanStepIndex: 0,
+      scanProgress: 0.1,
+      scanStageLabel: state.requestedMode == HighlightMode.slm
+          ? 'Step 1/3 • Loading on-device AI model...'
+          : 'Step 1/3 • Grouping transcript & comments...',
       clearError: true,
       clearFallbackNotice: true,
       clearBatchSummary: true,
@@ -323,7 +425,19 @@ class HighlightsController extends Notifier<HighlightsState> {
       if (state.requestedMode == HighlightMode.slm) {
         final outcome = await ref
             .read(slmDetectorProvider)
-            .detectWithOutcome(input);
+            .detectWithOutcome(
+              input,
+              onProgress: (stepIdx, detail, frac) {
+                if (!ref.mounted || detectionEpoch != _detectionEpoch) {
+                  return;
+                }
+                state = state.copyWith(
+                  scanStepIndex: stepIdx,
+                  scanProgress: frac,
+                  scanStageLabel: detail,
+                );
+              },
+            );
         if (!ref.mounted || detectionEpoch != _detectionEpoch) {
           AppLogger.info(
             'Highlights',
@@ -336,7 +450,12 @@ class HighlightsController extends Notifier<HighlightsState> {
           'Finished mode=${outcome.effectiveMode.name} candidates=${outcome.candidates.length} notice=${outcome.fallbackReason}',
         );
         state = state.copyWith(
+          activeVideoId: video.videoId,
+          hasScannedCurrentVideo: true,
           isDetecting: false,
+          scanStepIndex: 2,
+          scanProgress: 1.0,
+          scanStageLabel: 'Done',
           effectiveMode: outcome.effectiveMode,
           candidates: outcome.candidates,
           selectedIndex: 0,
@@ -346,18 +465,33 @@ class HighlightsController extends Notifier<HighlightsState> {
           fallbackNotice: outcome.fallbackReason,
         );
       } else {
+        state = state.copyWith(
+          scanStepIndex: 1,
+          scanProgress: 0.52,
+          scanStageLabel: 'Step 2/3 • Scoring hook & peak moments...',
+        );
         final candidates = await ref
             .read(algorithmicDetectorProvider)
             .detect(input);
         if (!ref.mounted || detectionEpoch != _detectionEpoch) {
           return;
         }
+        state = state.copyWith(
+          scanStepIndex: 2,
+          scanProgress: 0.92,
+          scanStageLabel: 'Step 3/3 • Selecting top vertical clips...',
+        );
         AppLogger.info(
           'Highlights',
           'Finished Mode A candidates=${candidates.length}',
         );
         state = state.copyWith(
+          activeVideoId: video.videoId,
+          hasScannedCurrentVideo: true,
           isDetecting: false,
+          scanStepIndex: 2,
+          scanProgress: 1.0,
+          scanStageLabel: 'Done',
           effectiveMode: HighlightMode.algorithmic,
           candidates: candidates,
           selectedIndex: 0,
@@ -446,10 +580,9 @@ class HighlightsController extends Notifier<HighlightsState> {
 
     final ingest = ref.read(ingestControllerProvider);
     final video = ingest.selectedVideo;
-    final sourcePath = ingest.downloadedFilePath;
-    if (video == null || sourcePath == null || sourcePath.isEmpty) {
+    if (video == null) {
       state = state.copyWith(
-        errorMessage: 'Download the source video on device before generating.',
+        errorMessage: 'Select a video first before exporting reels.',
       );
       return;
     }
@@ -472,13 +605,80 @@ class HighlightsController extends Notifier<HighlightsState> {
     var failedCount = 0;
     var cancelled = false;
 
+    String? sourcePath = ingest.downloadedFilePath;
+    if (sourcePath == null || sourcePath.isEmpty) {
+      state = state.copyWith(
+        isBatchRendering: true,
+        batchCurrentClip: 0,
+        batchTotalClips: indices.length,
+        batchCurrentProgress: 0.02,
+        batchStageLabel: 'Step 1/4 • Preparing source video...',
+        batchExportedPaths: const [],
+        batchFailedCount: 0,
+        batchQuotaExceeded: false,
+        clearError: true,
+        clearBatchSummary: true,
+      );
+      try {
+        sourcePath = await ref
+            .read(ingestControllerProvider.notifier)
+            .prepareSourceForExport(
+              onProgress: (frac) {
+                if (_batchCancelRequested || !ref.mounted) {
+                  return;
+                }
+                final pct = (frac * 100).round();
+                state = state.copyWith(
+                  batchCurrentProgress: (frac * 0.35).clamp(0.02, 0.35),
+                  batchStageLabel:
+                      'Step 1/4 • Preparing source video ($pct%)...',
+                );
+              },
+            );
+      } on IngestFailure catch (e) {
+        if (!ref.mounted) {
+          return;
+        }
+        state = state.copyWith(
+          isBatchRendering: false,
+          errorMessage: e.kind == IngestFailureKind.cancelled
+              ? null
+              : e.userMessage,
+          batchSummaryMessage: e.kind == IngestFailureKind.cancelled
+              ? 'Batch export cancelled.'
+              : null,
+        );
+        return;
+      } catch (e) {
+        if (!ref.mounted) {
+          return;
+        }
+        state = state.copyWith(
+          isBatchRendering: false,
+          errorMessage: 'Could not prepare source video: $e',
+        );
+        return;
+      }
+      if (sourcePath == null || sourcePath.isEmpty || _batchCancelRequested) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            isBatchRendering: false,
+            errorMessage: _batchCancelRequested
+                ? null
+                : 'Source video could not be prepared.',
+          );
+        }
+        return;
+      }
+    }
+
     state = state.copyWith(
       isBatchRendering: true,
       batchCurrentClip: 0,
       batchTotalClips: indices.length,
-      batchCurrentProgress: 0.0,
+      batchCurrentProgress: 0.38,
       batchStageLabel:
-          'Verifying quota (1 ticket for ${indices.length}-reel batch)...',
+          'Step 2/4 • Verifying export pass (1 ticket for ${indices.length} reels)...',
       batchExportedPaths: const [],
       batchFailedCount: 0,
       batchQuotaExceeded: false,
@@ -526,8 +726,9 @@ class HighlightsController extends Notifier<HighlightsState> {
 
       state = state.copyWith(
         batchCurrentClip: step + 1,
-        batchCurrentProgress: 0.0,
-        batchStageLabel: 'Preparing Reel #${candidateIndex + 1}...',
+        batchCurrentProgress: 0.40 + ((step / indices.length) * 0.55),
+        batchStageLabel:
+            'Step 3/4 • Preparing Reel ${step + 1} of ${indices.length}...',
       );
 
       final outputPath =
@@ -551,10 +752,12 @@ class HighlightsController extends Notifier<HighlightsState> {
       try {
         await for (final event in renderer.renderClip(request)) {
           if (!event.isComplete) {
+            final overall =
+                0.40 + (((step + event.fraction) / indices.length) * 0.55);
             state = state.copyWith(
-              batchCurrentProgress: event.fraction,
+              batchCurrentProgress: overall.clamp(0.40, 0.95),
               batchStageLabel:
-                  'Reel #${candidateIndex + 1}: ${renderStageLabel(event.stage)}',
+                  'Step 3/4 • Reel ${step + 1}/${indices.length}: ${renderStageLabel(event.stage)}',
             );
           } else {
             renderedPath = event.outputPath;
@@ -564,7 +767,8 @@ class HighlightsController extends Notifier<HighlightsState> {
         await exporter.saveToGallery(finalPath);
         exported.add(finalPath);
         state = state.copyWith(
-          batchCurrentProgress: 1.0,
+          batchCurrentProgress: (0.40 + (((step + 1) / indices.length) * 0.55))
+              .clamp(0.40, 0.96),
           batchExportedPaths: List<String>.unmodifiable(exported),
         );
       } on RenderFailure catch (e, st) {
@@ -604,6 +808,10 @@ class HighlightsController extends Notifier<HighlightsState> {
     }
 
     if (exported.isNotEmpty) {
+      state = state.copyWith(
+        batchCurrentProgress: 0.97,
+        batchStageLabel: 'Step 4/4 • Finalizing & saving reels...',
+      );
       await commitSingleClipQuota(ref, reservationId, video.videoId);
     } else {
       await releaseSingleClipQuotaSafely(ref, reservationId);
@@ -621,7 +829,15 @@ class HighlightsController extends Notifier<HighlightsState> {
       batchCurrentProgress: 1.0,
       batchStageLabel: summary,
       batchSummaryMessage: summary,
+      selectedIndices: exported.isNotEmpty && !cancelled ? const {} : null,
     );
+  }
+
+  /// Clears finished project working state when leaving to Projects or starting
+  /// a fresh workflow.
+  Future<void> finishAndClearProject() async {
+    resetForNewVideo();
+    await ref.read(ingestControllerProvider.notifier).reset();
   }
 
   Future<void> cancelBatchRender() async {
@@ -629,6 +845,7 @@ class HighlightsController extends Notifier<HighlightsState> {
       return;
     }
     _batchCancelRequested = true;
+    ref.read(ingestControllerProvider.notifier).cancelSourcePreparation();
     await ref.read(videoRendererProvider).cancelActiveRender();
   }
 

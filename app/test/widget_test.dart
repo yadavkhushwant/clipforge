@@ -6,6 +6,8 @@ import 'package:clipforge/core/network/api_client.dart';
 import 'package:clipforge/core/providers/app_providers.dart';
 import 'package:clipforge/core/storage/offline_cache_repository.dart';
 import 'package:clipforge/features/auth/auth_repository.dart';
+import 'package:clipforge/features/highlights/mode_b/slm_providers.dart';
+import 'package:clipforge/features/ingest/ingest_controller.dart';
 import 'package:clipforge/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +34,12 @@ void main() {
         appEnvProvider.overrideWithValue(testEnv),
         authRepositoryProvider.overrideWithValue(authRepo),
         offlineCacheRepositoryProvider.overrideWithValue(cache),
+        ingestDirectoryResolverProvider.overrideWithValue(
+          () async => '/tmp/clipforge_widget_test',
+        ),
+        slmModelsDirectoryProvider.overrideWithValue(
+          () async => '/tmp/clipforge_widget_models',
+        ),
         remoteConfigProvider.overrideWithBuild((_, _) async => null),
         entitlementProvider.overrideWithBuild(
           (_, _) async => entitlement == null
@@ -194,12 +202,15 @@ void main() {
 
       expect(find.text('PRO • 1080p'), findsOneWidget);
       expect(find.text('50/50 left'), findsOneWidget);
+      expect(find.text('Pro Plan'), findsOneWidget);
+      expect(find.text('On-Device AI Models'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
 
       expect(find.text('Pro Creator'), findsOneWidget);
       expect(find.text('pro@example.com'), findsOneWidget);
+      expect(find.text('On-Device AI Models'), findsNothing);
       expect(find.text('Plan: PRO'), findsOneWidget);
       expect(find.text('AI Deep Scan: Included'), findsOneWidget);
       expect(find.textContaining('Creative Commons'), findsNothing);

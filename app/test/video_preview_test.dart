@@ -74,6 +74,17 @@ class _FakeStorageWithReels implements MediaStorageManager {
   }) async => null;
 
   @override
+  Future<List<CachedSourceInfo>> listCachedSources({
+    required String mediaDir,
+  }) async => const [];
+
+  @override
+  Future<void> deleteCachedSourceFile(String path) async {}
+
+  @override
+  Future<int> clearAllCachedSources({required String mediaDir}) async => 0;
+
+  @override
   Future<void> deleteSourceFiles({
     required String mediaDir,
     required String videoId,
@@ -116,6 +127,9 @@ class _FakeStorageWithReels implements MediaStorageManager {
 
   @override
   Future<void> deleteSavedReel(String path) async {}
+
+  @override
+  Future<int> deleteAllSavedReels({required String mediaDir}) async => 0;
 
   @override
   Future<void> deleteProject({
@@ -195,9 +209,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.search));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Preview YouTube Video'));
-      await tester.pumpAndSettle();
-
+      // Preview stream loads automatically without requiring download.
       expect(
         find.text(
           'MOCK_PLAYER net=https://example.com/preview/ytPrev00001.mp4 file=null',

@@ -17,6 +17,15 @@ final savedReelsProvider = FutureProvider<List<SavedReelInfo>>((ref) async {
   return ref.watch(mediaStorageManagerProvider).listSavedReels(mediaDir: dir);
 });
 
+final cachedSourcesProvider = FutureProvider<List<CachedSourceInfo>>((
+  ref,
+) async {
+  final dir = await ref.watch(ingestDirectoryResolverProvider)();
+  return ref
+      .watch(mediaStorageManagerProvider)
+      .listCachedSources(mediaDir: dir);
+});
+
 final savedProjectsProvider = FutureProvider<List<VideoProjectGroup>>((
   ref,
 ) async {

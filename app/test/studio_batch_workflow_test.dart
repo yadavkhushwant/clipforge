@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:clipforge/core/interfaces/highlight_detector.dart';
 import 'package:clipforge/core/interfaces/video_renderer.dart';
 import 'package:clipforge/core/interfaces/youtube_source.dart';
+import 'package:clipforge/core/models/entitlement_dto.dart';
 import 'package:clipforge/core/models/quota_dto.dart';
 import 'package:clipforge/core/models/remote_config_dto.dart';
 import 'package:clipforge/core/models/user_preferences.dart';
@@ -8,6 +11,7 @@ import 'package:clipforge/core/network/api_client.dart';
 import 'package:clipforge/core/providers/app_providers.dart';
 import 'package:clipforge/core/storage/offline_cache_repository.dart';
 import 'package:clipforge/core/theme/app_theme.dart';
+import 'package:clipforge/core/widgets/quota_status_badge.dart';
 import 'package:clipforge/features/auth/auth_repository.dart';
 import 'package:clipforge/features/highlights/highlights_controller.dart';
 import 'package:clipforge/features/highlights/highlights_screen.dart';
@@ -185,6 +189,12 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           offlineCacheRepositoryProvider.overrideWithValue(cache),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_studio',
+          ),
+          slmModelsDirectoryProvider.overrideWithValue(
+            () async => '/tmp/clipforge_studio_models',
+          ),
           authRepositoryProvider.overrideWithValue(authRepo1),
           authUserProvider.overrideWithValue(
             const AsyncData(AuthUser(id: 'user-studio', email: 'a@b.com')),
@@ -235,7 +245,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Reel Presets'), findsOneWidget);
+      expect(find.text('Reel Settings'), findsOneWidget);
       expect(find.text('Length: Auto (20-45s)'), findsOneWidget);
       expect(find.text('Captions: Classic Bold • On'), findsOneWidget);
 
@@ -352,7 +362,7 @@ void main() {
           .detectFromCurrentIngest();
       await tester.pumpAndSettle();
 
-      expect(find.text('Reel Presets'), findsOneWidget);
+      expect(find.text('Reel Settings'), findsOneWidget);
       expect(find.text('Suggested Reels (5/5 selected)'), findsOneWidget);
       expect(find.text('Generate & Export 5 Reels'), findsOneWidget);
 
@@ -362,7 +372,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Preview Reel #1'), findsOneWidget);
       expect(find.text('Preview(0-20)'), findsOneWidget);
-      await tester.tap(find.text('Close'));
+      expect(find.byTooltip('Included in Batch'), findsOneWidget);
+      expect(find.byTooltip('Studio Edit'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
       // Deselect two reels -> should show 3/5 selected.
@@ -471,7 +483,7 @@ void main() {
       await tester.ensureVisible(find.text('Presets'));
       await tester.tap(find.text('Presets'));
       await tester.pumpAndSettle();
-      expect(find.text('Reel Presets'), findsOneWidget);
+      expect(find.text('Reel Settings'), findsOneWidget);
 
       await tester.ensureVisible(find.text('45s'));
       await tester.tap(find.text('45s'));
@@ -562,4 +574,224 @@ void main() {
     expect(api.commitCalls, 1);
     expect(api.releaseCalls, 0);
   });
+
+  test(
+    'Stream-first batch export prepares source silently without download wording and clears state after project completion',
+    () async {
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
+      await cache.savePreferences(
+        'user-stream',
+        const UserPreferences(rightsConfirmed: true),
+      );
+      final authRepo = FakeAuthRepository(
+        initialUser: const AuthUser(id: 'user-stream', email: 's@f.com'),
+      );
+      addTearDown(authRepo.dispose);
+
+      final api = _TrackingApiClient(cache);
+      final renderer = _BatchRecordingRenderer();
+      final exporter = _RecordingExporter();
+      final fakeYt = _DeferredYouTubeSource();
+
+      final container = ProviderContainer(
+        overrides: [
+          offlineCacheRepositoryProvider.overrideWithValue(cache),
+          authRepositoryProvider.overrideWithValue(authRepo),
+          authUserProvider.overrideWithValue(
+            const AsyncData(AuthUser(id: 'user-stream', email: 's@f.com')),
+          ),
+          apiClientProvider.overrideWithValue(api),
+          entitlementProvider.overrideWithBuild((_, _) async => null),
+          remoteConfigProvider.overrideWithBuild((_, _) async => null),
+          youtubeSourceProvider.overrideWithValue(fakeYt),
+          algorithmicDetectorProvider.overrideWithValue(
+            const _FixedFiveDetector(),
+          ),
+          videoRendererProvider.overrideWithValue(renderer),
+          mediaExporterProvider.overrideWithValue(exporter),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_deferred_missing',
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(userPreferencesProvider.future);
+      container
+          .read(ingestControllerProvider.notifier)
+          .state = const IngestState(
+        previewUrl: 'https://example.com/stream.mp4',
+        selectedVideo: SourceVideoMetadata(
+          videoId: 'vidDeferred',
+          title: 'Deferred Video',
+          channelName: '@StreamHost',
+          duration: Duration(minutes: 4),
+          license: VideoLicense.unknown,
+        ),
+      );
+
+      final stageLabels = <String>[];
+      container.listen<HighlightsState>(highlightsControllerProvider, (
+        _,
+        next,
+      ) {
+        if (next.batchStageLabel.isNotEmpty) {
+          stageLabels.add(next.batchStageLabel);
+        }
+      });
+
+      final controller = container.read(highlightsControllerProvider.notifier);
+      await controller.detectFromCurrentIngest();
+      await controller.generateAndExportSelectedReels();
+
+      expect(fakeYt.fetchSourceCalls, 1);
+      expect(renderer.requests, hasLength(5));
+      expect(
+        stageLabels.any((l) => l.contains('Preparing source video')),
+        isTrue,
+      );
+      expect(
+        stageLabels.every((l) => !l.toLowerCase().contains('download')),
+        isTrue,
+      );
+
+      await controller.finishAndClearProject();
+      expect(container.read(highlightsControllerProvider).candidates, isEmpty);
+      expect(container.read(ingestControllerProvider).selectedVideo, isNull);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen displays Active Jobs card for background export and QuotaStatusBadge shows spinner while loading',
+    (tester) async {
+      final cache = OfflineCacheRepository(
+        keyValueStore: InMemoryKeyValueStore(),
+        secureTokenStore: InMemorySecureTokenStore(),
+      );
+      final authRepo = FakeAuthRepository(
+        initialUser: const AuthUser(id: 'u-job', email: 'job@example.com'),
+      );
+      addTearDown(authRepo.dispose);
+
+      final container = ProviderContainer(
+        overrides: [
+          offlineCacheRepositoryProvider.overrideWithValue(cache),
+          authRepositoryProvider.overrideWithValue(authRepo),
+          authUserProvider.overrideWithValue(
+            const AsyncData(AuthUser(id: 'u-job', email: 'job@example.com')),
+          ),
+          entitlementProvider.overrideWith(() => _SlowLoadingEntitlement()),
+          remainingQuotaProvider.overrideWith(() => _SlowLoadingQuota()),
+          remoteConfigProvider.overrideWithBuild((_, _) async => null),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_jobs_empty',
+          ),
+          slmModelDownloadControllerProvider.overrideWith(
+            _NoopSlmController.new,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(theme: AppTheme.dark, home: const HomeScreen()),
+        ),
+      );
+      await tester.pump();
+
+      // Quota badge shows loading spinner rather than hiding completely.
+      expect(find.byType(QuotaStatusBadge), findsOneWidget);
+      expect(find.text('...'), findsOneWidget);
+
+      // Simulate an active background batch export job while user is on HomeScreen.
+      container
+          .read(highlightsControllerProvider.notifier)
+          .state = const HighlightsState(
+        isBatchRendering: true,
+        batchCurrentClip: 2,
+        batchTotalClips: 4,
+        batchCurrentProgress: 0.55,
+        batchStageLabel: 'Step 3/4 • Rendering Reel 2 of 4...',
+      );
+      await tester.pump();
+
+      expect(find.text('Active Jobs'), findsOneWidget);
+      expect(find.textContaining('Exporting Reel 2/4'), findsOneWidget);
+      expect(find.text('55%'), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+    },
+  );
+}
+
+class _SlowLoadingEntitlement extends EntitlementNotifier {
+  @override
+  Future<CachedResult<EntitlementDto>?> build() =>
+      Completer<CachedResult<EntitlementDto>?>().future;
+}
+
+class _SlowLoadingQuota extends RemainingQuotaNotifier {
+  @override
+  Future<QuotaSummary?> build() => Completer<QuotaSummary?>().future;
+}
+
+class _DeferredYouTubeSource implements YouTubeSource {
+  int fetchSourceCalls = 0;
+
+  @override
+  Future<List<SourceVideoMetadata>> searchVideos(
+    String query, {
+    bool creativeCommonsOnly = false,
+  }) async => const [];
+
+  @override
+  Future<SourceVideoMetadata> fetchMetadata(String urlOrId) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CaptionTrackInfo>> fetchCaptionTracks(String videoId) async =>
+      const [];
+
+  @override
+  Future<CaptionTrack> fetchCaptions({
+    required String videoId,
+    required CaptionTrackInfo track,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<String?> resolvePreviewUrl(String videoId) async =>
+      'https://example.com/stream.mp4';
+
+  @override
+  Future<List<VideoComment>> fetchTopComments(
+    String videoId, {
+    int maxPages = 2,
+  }) async => const [];
+
+  @override
+  Stream<DownloadProgress> downloadVideoStream({
+    required String videoId,
+    required String destinationPath,
+    int maxHeight = 720,
+    IngestCancelToken? cancelToken,
+  }) async* {
+    fetchSourceCalls += 1;
+    yield DownloadProgress(
+      bytesReceived: 512,
+      totalBytes: 1024,
+      resumedFromBytes: 0,
+      outputPath: destinationPath,
+    );
+    yield DownloadProgress(
+      bytesReceived: 1024,
+      totalBytes: 1024,
+      resumedFromBytes: 0,
+      outputPath: destinationPath,
+      isComplete: true,
+    );
+  }
 }

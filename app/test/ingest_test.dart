@@ -244,74 +244,83 @@ Second line here
     },
   );
 
-  testWidgets(
-    'IngestScreen handles search, failure message, and pause/resume',
-    (tester) async {
-      final fakeSource = FakeYouTubeSource();
+  testWidgets('IngestScreen handles search, failure message, and pause/resume', (
+    tester,
+  ) async {
+    final fakeSource = FakeYouTubeSource();
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            youtubeSourceProvider.overrideWithValue(fakeSource),
-            ingestDirectoryResolverProvider.overrideWithValue(
-              () async => '/tmp/clipforge_media',
-            ),
-            authUserProvider.overrideWithValue(const AsyncData(null)),
-            entitlementProvider.overrideWithBuild((_, _) async => null),
-          ],
-          child: const MaterialApp(home: IngestScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          youtubeSourceProvider.overrideWithValue(fakeSource),
+          ingestDirectoryResolverProvider.overrideWithValue(
+            () async => '/tmp/clipforge_media',
+          ),
+          authUserProvider.overrideWithValue(const AsyncData(null)),
+          entitlementProvider.overrideWithBuild((_, _) async => null),
+        ],
+        child: const MaterialApp(home: IngestScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      // Search by keyword (no Creative Commons toggle)
-      expect(find.text('Creative Commons only'), findsNothing);
-      await tester.enterText(find.byType(TextField), 'flutter coding');
-      await tester.tap(find.byIcon(Icons.search));
-      await tester.pumpAndSettle();
+    // Search by keyword (no Creative Commons toggle)
+    expect(find.text('Creative Commons only'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'flutter coding');
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pumpAndSettle();
 
-      expect(fakeSource.lastCreativeCommonsFilter, isFalse);
-      expect(find.text('Creative Coding Talk'), findsOneWidget);
+    expect(fakeSource.lastCreativeCommonsFilter, isFalse);
+    expect(find.text('Creative Coding Talk'), findsOneWidget);
 
-      // Select video from search results
-      await tester.tap(find.text('Creative Coding Talk'));
-      await tester.pumpAndSettle();
+    // Select video from search results
+    await tester.tap(find.text('Creative Coding Talk'));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Credit: OpenSourceChannel'), findsOneWidget);
-      expect(find.text('Creative Commons'), findsNothing);
-      expect(find.text('1 caption lines ready'), findsOneWidget);
+    expect(find.text('Credit: OpenSourceChannel'), findsOneWidget);
+    expect(find.text('Creative Commons'), findsNothing);
+    expect(find.text('1 caption lines ready'), findsOneWidget);
+    expect(find.text('Find Best Clips'), findsOneWidget);
+    expect(find.text('Open Editor'), findsOneWidget);
+    expect(find.text('Download Video'), findsNothing);
 
-      // Pause on first download, then resume to complete
-      fakeSource.pauseMidwayOnFirstDownload = true;
-      final downloadBtn = find.text('Download Video');
-      await tester.ensureVisible(downloadBtn);
-      await tester.tap(downloadBtn);
-      await tester.pumpAndSettle();
+    // Background download/resume still works via IngestController when triggered silently on export
+    fakeSource.pauseMidwayOnFirstDownload = true;
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(IngestScreen)),
+    );
+    await container
+        .read(ingestControllerProvider.notifier)
+        .startOrResumeDownload();
+    await tester.pumpAndSettle();
+    expect(
+      container.read(ingestControllerProvider).downloadStage,
+      DownloadStage.paused,
+    );
 
-      final resumeBtn = find.text('Resume Download');
-      expect(resumeBtn, findsOneWidget);
+    await container
+        .read(ingestControllerProvider.notifier)
+        .startOrResumeDownload();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(ingestControllerProvider).downloadedFilePath,
+      '/tmp/clipforge_media/dQw4w9WgXcQ.mp4',
+    );
 
-      await tester.ensureVisible(resumeBtn);
-      await tester.tap(resumeBtn);
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpAndSettle();
+    // Extractor failure surfaces clear user message
+    fakeSource.nextFailure = const IngestFailure(
+      kind: IngestFailureKind.extractorBroken,
+      userMessage: 'Unable to extract this video right now.',
+    );
+    await tester.ensureVisible(find.byIcon(Icons.search));
+    await tester.enterText(find.byType(TextField), 'dQw4w9WgXcQ');
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Saved on phone (cached)'), findsOneWidget);
-
-      // Extractor failure surfaces clear user message
-      fakeSource.nextFailure = const IngestFailure(
-        kind: IngestFailureKind.extractorBroken,
-        userMessage: 'Unable to extract this video right now.',
-      );
-      await tester.ensureVisible(find.byIcon(Icons.search));
-      await tester.enterText(find.byType(TextField), 'dQw4w9WgXcQ');
-      await tester.tap(find.byIcon(Icons.search));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('Unable to extract this video right now.'),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(
+      find.text('Unable to extract this video right now.'),
+      findsOneWidget,
+    );
+  });
 }

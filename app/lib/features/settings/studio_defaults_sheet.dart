@@ -3,11 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/interfaces/highlight_detector.dart';
 import '../../core/interfaces/video_renderer.dart';
-import '../../core/models/remote_config_dto.dart';
 import '../../core/models/user_preferences.dart';
 import '../../core/providers/app_providers.dart';
-import '../highlights/mode_b/slm_model_manager.dart';
-import '../highlights/mode_b/slm_providers.dart';
 import '../render/caption_design.dart';
 
 export '../render/caption_design.dart';
@@ -18,12 +15,12 @@ HighlightMode parseHighlightMode(String raw) {
       : HighlightMode.algorithmic;
 }
 
-/// Compact summary card showing active clip finder, AI model, clip length,
-/// and caption style with a **Change** button that opens [showStudioDefaultsSheet].
+/// Compact summary card showing default clip length and caption style
+/// with a **Change** button that opens [showStudioDefaultsSheet].
 class StudioDefaultsSummaryCard extends ConsumerWidget {
   const StudioDefaultsSummaryCard({
     super.key,
-    this.title = 'Reel Presets',
+    this.title = 'Reel Settings',
     this.enabled = true,
     this.onChanged,
   });
@@ -36,26 +33,12 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs =
         ref.watch(userPreferencesProvider).value ?? const UserPreferences();
-    final remote = ref.watch(remoteConfigProvider).value?.data;
-    final activeSlm = remote?.resolveSlmModel(prefs.selectedSlmModelId);
-    final slmUnlocked =
-        ref.watch(entitlementProvider).value?.data.limits.slmUnlocked ?? false;
-    final slmStatuses = ref
-        .watch(slmModelDownloadControllerProvider)
-        .statusesById;
-    final slmInstalled =
-        activeSlm != null &&
-        slmStatuses[activeSlm.effectiveId]?.installState ==
-            SlmModelInstallState.installed;
     final captionStyle = parseCaptionStyle(prefs.defaultCaptionStyle);
     final clipLenText = prefs.defaultClipLengthSeconds != null
         ? '${prefs.defaultClipLengthSeconds}s'
         : 'Auto (20-45s)';
     final theme = Theme.of(context);
 
-    final modelSummary = (slmUnlocked && slmInstalled)
-        ? 'AI Ready • ${activeSlm.displayName}'
-        : 'Quick Scan';
     final captionsSummary = prefs.defaultCaptionsEnabled
         ? '${captionStyleLabel(captionStyle)} • On'
         : 'Off (Credit only)';
@@ -107,12 +90,6 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
                 Chip(
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  avatar: const Icon(Icons.auto_awesome_outlined, size: 16),
-                  label: Text(modelSummary),
-                ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   avatar: const Icon(Icons.timer_outlined, size: 16),
                   label: Text('Length: $clipLenText'),
                 ),
@@ -131,21 +108,15 @@ class StudioDefaultsSummaryCard extends ConsumerWidget {
   }
 }
 
-/// Interactive bottom sheet to edit AI model choice, default clip length,
-/// and caption style. Returns `true` if user tapped **Save Presets**.
+/// Interactive bottom sheet to edit default clip length and caption style.
+/// Returns `true` if user tapped **Save Defaults**.
 Future<bool> showStudioDefaultsSheet(
   BuildContext context,
   WidgetRef ref,
 ) async {
   final prefs =
       ref.read(userPreferencesProvider).value ?? const UserPreferences();
-  final remote = ref.read(remoteConfigProvider).value?.data;
-  final models = remote?.availableSlmModels ?? const <SlmModelConfigDto>[];
-  final statuses = ref.read(slmModelDownloadControllerProvider).statusesById;
 
-  var selectedModelId = prefs.selectedSlmModelId.isNotEmpty
-      ? prefs.selectedSlmModelId
-      : (remote?.slmModel.effectiveId ?? '');
   int? selectedClipLen = prefs.defaultClipLengthSeconds;
   var captionsEnabled = prefs.defaultCaptionsEnabled;
   var captionStyle = parseCaptionStyle(prefs.defaultCaptionStyle);
@@ -173,43 +144,18 @@ Future<bool> showStudioDefaultsSheet(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Reel Presets',
+                    'Reel Settings',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Choose your default clip length, caption look, and on-device AI model.',
+                    'Choose your default clip length and caption styling.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  if (models.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Text(
-                      'Preferred AI Model (for Deep Scan)',
-                      style: theme.textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final m in models)
-                          ChoiceChip(
-                            label: Text(
-                              '${m.displayName}'
-                              '${statuses[m.effectiveId]?.installState == SlmModelInstallState.installed ? ' ✓' : ''}',
-                            ),
-                            selected: m.effectiveId == selectedModelId,
-                            onSelected: (_) => setSheetState(
-                              () => selectedModelId = m.effectiveId,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
                   const SizedBox(height: 14),
                   Text(
                     'Default Clip Length',
@@ -328,7 +274,6 @@ Future<bool> showStudioDefaultsSheet(
     await ref
         .read(userPreferencesProvider.notifier)
         .updateStudioDefaults(
-          selectedSlmModelId: selectedModelId,
           defaultClipLengthSeconds: selectedClipLen,
           updateClipLength: true,
           defaultCaptionsEnabled: captionsEnabled,

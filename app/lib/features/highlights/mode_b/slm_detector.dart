@@ -106,14 +106,16 @@ class SlmDetector implements HighlightDetector {
   }
 
   Future<HighlightDetectionOutcome> detectWithOutcome(
-    HighlightDetectionInput input,
-  ) async {
+    HighlightDetectionInput input, {
+    void Function(int stepIndex, String detail, double fraction)? onProgress,
+  }) async {
     final runId = ++_latestRunId;
     _lastFallbackReason = null;
 
     Future<HighlightDetectionOutcome> fallback(String reason) async {
       AppLogger.warn('SlmDetector', 'Falling back to Mode A: $reason');
       _lastFallbackReason = reason;
+      onProgress?.call(2, 'Switching to Quick Scan ranking...', 0.85);
       final modeACandidates = await _fallbackDetector.detect(input);
       return HighlightDetectionOutcome(
         candidates: modeACandidates,
@@ -127,6 +129,7 @@ class SlmDetector implements HighlightDetector {
         'SlmDetector',
         'Starting Mode B detection video=${input.videoId} dur=${input.videoDuration.inSeconds}s captions=${input.captions.length}',
       );
+      onProgress?.call(0, 'Step 1/3 • Loading on-device AI model...', 0.12);
 
       if (!await _isSlmEntitled()) {
         return fallback('Local SLM mode requires Pro; used Mode A instead.');
@@ -193,6 +196,7 @@ class SlmDetector implements HighlightDetector {
       );
 
       // Load/switch to the active model path (runtime no-ops if already loaded).
+      onProgress?.call(0, 'Step 1/3 • Opening AI model...', 0.22);
       await _runtime.loadModel(status.modelPath);
       if (runId != _latestRunId) {
         return const HighlightDetectionOutcome(
@@ -228,6 +232,11 @@ class SlmDetector implements HighlightDetector {
           );
         }
         final chunk = selectedChunks[i];
+        onProgress?.call(
+          1,
+          'Step 2/3 • Analyzing segment ${i + 1} of ${selectedChunks.length}...',
+          0.25 + ((i / selectedChunks.length) * 0.62),
+        );
         final userPrompt =
             'Pick 1 best clip using exact timestamps from [${chunk.start.inSeconds}-${chunk.end.inSeconds}]:\n'
             '${chunk.formattedLines}';
@@ -304,6 +313,7 @@ class SlmDetector implements HighlightDetector {
         }
       }
 
+      onProgress?.call(2, 'Step 3/3 • Ranking top vertical clips...', 0.92);
       final finalClips = _nms.suppress(
         proposals,
         iouThreshold: cfg.overlapIouThreshold,

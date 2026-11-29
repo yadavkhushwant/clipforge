@@ -161,11 +161,17 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
 
   Future<void> refreshStatus({bool verifySha256 = true}) async {
     final remote = await _readRemoteConfig();
+    if (!ref.mounted) {
+      return;
+    }
     if (remote == null) {
       state = state.copyWith(isLoading: false);
       return;
     }
     final modelsDir = await ref.read(slmModelsDirectoryProvider)();
+    if (!ref.mounted) {
+      return;
+    }
     final manager = ref.read(slmModelManagerProvider);
 
     final statuses = <String, SlmModelStatus>{};
@@ -175,6 +181,9 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
         modelsDir: modelsDir,
         verifySha256: verifySha256,
       );
+      if (!ref.mounted) {
+        return;
+      }
     }
 
     final preferredId = ref
@@ -195,7 +204,13 @@ class SlmModelDownloadController extends Notifier<SlmModelDownloadState> {
     await ref
         .read(userPreferencesProvider.notifier)
         .setSelectedSlmModelId(modelId);
+    if (!ref.mounted) {
+      return;
+    }
     await ref.read(slmRuntimeProvider).dispose();
+    if (!ref.mounted) {
+      return;
+    }
     state = state.copyWith(activeModelId: modelId, clearError: true);
   }
 

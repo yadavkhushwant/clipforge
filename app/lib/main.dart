@@ -44,6 +44,7 @@ class ClipForgeApp extends ConsumerWidget {
 
     return MaterialApp.router(
       title: 'ClipForge',
+      debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: parseThemeMode(rawMode),

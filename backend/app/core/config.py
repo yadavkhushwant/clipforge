@@ -78,12 +78,47 @@ DEFAULT_SLM_SYSTEM_PROMPT: str = (
 
 @dataclass(frozen=True)
 class TierLimits:
-    """Resolved feature limits for a subscription tier."""
+    """Resolved feature limits and metadata for a subscription tier."""
 
     tier: str
     daily_render_limit: int
     max_resolution: int
     slm_unlocked: bool
+    name: str = ""
+    description: str = ""
+    features: tuple[str, ...] = ()
+
+
+DEFAULT_PLANS: dict[str, TierLimits] = {
+    "free": TierLimits(
+        tier="free",
+        name="Free",
+        description="Up to 3 daily exports at 720p with Quick Scan highlight detection.",
+        daily_render_limit=3,
+        max_resolution=720,
+        slm_unlocked=False,
+        features=(
+            "3 daily exports",
+            "720p HD vertical reels",
+            "Quick Scan highlight finder",
+            "All caption styles & credit overlay",
+        ),
+    ),
+    "pro": TierLimits(
+        tier="pro",
+        name="Pro",
+        description="Up to 50 daily exports at 1080p Full HD with AI Deep Scan unlocked.",
+        daily_render_limit=50,
+        max_resolution=1080,
+        slm_unlocked=True,
+        features=(
+            "50 daily exports",
+            "1080p Full HD reels",
+            "AI Deep Scan (On-device SLM) unlocked",
+            "Priority updates & offline pass",
+        ),
+    ),
+}
 
 
 class Settings(BaseSettings):
@@ -110,13 +145,7 @@ class Settings(BaseSettings):
 
     revenuecat_webhook_auth_token: str = "dev-webhook-placeholder"
 
-    free_daily_render_limit: int = 3
-    free_max_resolution: int = 720
-    free_slm_unlocked: bool = False
-
-    pro_daily_render_limit: int = 50
-    pro_max_resolution: int = 1080
-    pro_slm_unlocked: bool = True
+    plans_json_path: str = "app/config/plans.json"
 
     quota_reservation_ttl_seconds: int = 900
 
@@ -154,21 +183,64 @@ class Settings(BaseSettings):
     render_bitrate_720p: str = "3500k"
     render_bitrate_1080p: str = "6000k"
 
+    def load_plans(self) -> dict[str, TierLimits]:
+        """Load active subscription plans from JSON file, with safe defaults."""
+        plans = dict(DEFAULT_PLANS)
+        raw_path = Path(self.plans_json_path)
+        candidate = (
+            raw_path
+            if raw_path.is_absolute()
+            else Path(__file__).resolve().parents[2] / raw_path
+        )
+        if candidate.exists():
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+            for item in payload.get("plans") or []:
+                if not isinstance(item, dict) or not item.get("is_active", True):
+                    continue
+                tier = str(item.get("tier") or "").strip().lower()
+                if not tier:
+                    continue
+                fallback = DEFAULT_PLANS.get(tier)
+                plans[tier] = TierLimits(
+                    tier=tier,
+                    name=str(item.get("name") or (fallback.name if fallback else tier.title())),
+                    description=str(
+                        item.get("description") or (fallback.description if fallback else "")
+                    ),
+                    daily_render_limit=int(
+                        item.get(
+                            "daily_render_limit",
+                            fallback.daily_render_limit if fallback else 3,
+                        )
+                    ),
+                    max_resolution=int(
+                        item.get(
+                            "max_resolution",
+                            fallback.max_resolution if fallback else 720,
+                        )
+                    ),
+                    slm_unlocked=bool(
+                        item.get(
+                            "slm_unlocked",
+                            fallback.slm_unlocked if fallback else False,
+                        )
+                    ),
+                    features=tuple(
+                        str(f)
+                        for f in (
+                            item.get("features") or (fallback.features if fallback else ())
+                        )
+                    ),
+                )
+        return plans
+
     def get_tier_limits(self, tier: str) -> TierLimits:
         """Return config-driven limits for the given tier ('free' or 'pro')."""
-        if tier == "pro":
-            return TierLimits(
-                tier="pro",
-                daily_render_limit=self.pro_daily_render_limit,
-                max_resolution=self.pro_max_resolution,
-                slm_unlocked=self.pro_slm_unlocked,
-            )
-        return TierLimits(
-            tier="free",
-            daily_render_limit=self.free_daily_render_limit,
-            max_resolution=self.free_max_resolution,
-            slm_unlocked=self.free_slm_unlocked,
-        )
+        plans = self.load_plans()
+        normalized = tier.strip().lower()
+        if normalized in plans:
+            return plans[normalized]
+        return plans["free"]
 
     def load_slm_models(self) -> tuple[dict, list[dict]]:
         """Load the multi-SLM catalog from JSON file, with safe single-model fallback."""
@@ -205,14 +277,25 @@ class Settings(BaseSettings):
 
     @property
     def effective_database_url(self) -> str:
-        """Return normalized async Postgres URL or a local SQLite fallback for dev."""
+        """Return validated async PostgreSQL URL (no SQLite fallback)."""
         raw = self.supabase_database_url.strip()
         if not raw:
-            return "sqlite+aiosqlite:///./clipforge_dev.db"
+            raise ValueError(
+                "SUPABASE_DATABASE_URL is required and must point to PostgreSQL "
+                "(SQLite fallback is disabled)."
+            )
+        if "your-db-password" in raw or "your-project-ref" in raw:
+            raise ValueError("SUPABASE_DATABASE_URL contains unreplaced placeholder values.")
         if raw.startswith("postgres://"):
-            return raw.replace("postgres://", "postgresql+asyncpg://", 1)
-        if raw.startswith("postgresql://"):
-            return raw.replace("postgresql://", "postgresql+asyncpg://", 1)
+            raw = raw.replace("postgres://", "postgresql+asyncpg://", 1)
+        elif raw.startswith("postgresql://"):
+            raw = raw.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+        if not raw.startswith("postgresql+asyncpg://"):
+            raise ValueError(
+                "SUPABASE_DATABASE_URL must use a PostgreSQL scheme "
+                "(postgres://, postgresql://, or postgresql+asyncpg://)."
+            )
         return raw
 
 

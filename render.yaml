@@ -28,18 +28,8 @@ services:
         value: "900"
       - key: REVENUECAT_WEBHOOK_AUTH_TOKEN
         sync: false
-      - key: FREE_DAILY_RENDER_LIMIT
-        value: "3"
-      - key: FREE_MAX_RESOLUTION
-        value: "720"
-      - key: FREE_SLM_UNLOCKED
-        value: "false"
-      - key: PRO_DAILY_RENDER_LIMIT
-        value: "50"
-      - key: PRO_MAX_RESOLUTION
-        value: "1080"
-      - key: PRO_SLM_UNLOCKED
-        value: "true"
+      - key: PLANS_JSON_PATH
+        value: app/config/plans.json
       - key: QUOTA_RESERVATION_TTL_SECONDS
         value: "900"
       - key: SLM_MODEL_URL

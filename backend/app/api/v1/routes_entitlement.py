@@ -36,12 +36,7 @@ async def get_user_entitlement(
         user_id=current_user.user_id,
         tier=effective_tier,  # type: ignore[arg-type]
         status=effective_status,
-        limits=TierLimitsSchema(
-            tier=limits.tier,  # type: ignore[arg-type]
-            daily_render_limit=limits.daily_render_limit,
-            max_resolution=limits.max_resolution,
-            slm_unlocked=limits.slm_unlocked,
-        ),
+        limits=TierLimitsSchema.from_tier_limits(limits),
         expires_at=ensure_utc(entitlement.expires_at),
         entitlement_token=token,
         token_expires_at=token_expires_at,

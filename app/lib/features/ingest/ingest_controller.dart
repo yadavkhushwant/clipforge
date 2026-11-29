@@ -280,6 +280,15 @@ class IngestController extends Notifier<IngestState> {
         );
       }
 
+      String? streamPreviewUrl;
+      if (cached == null) {
+        try {
+          streamPreviewUrl = await source.resolvePreviewUrl(metadata.videoId);
+        } catch (_) {
+          // Best-effort streaming preview; user can retry or proceed to clips.
+        }
+      }
+
       state = state.copyWith(
         isLoading: false,
         selectedVideo: metadata,
@@ -293,6 +302,7 @@ class IngestController extends Notifier<IngestState> {
         downloadedFilePath: cached?.path,
         isCachedDownload: cached != null,
         cachedSizeBytes: cached?.sizeBytes,
+        previewUrl: streamPreviewUrl,
       );
     } on IngestFailure catch (e) {
       state = state.copyWith(isLoading: false, errorMessage: e.userMessage);
@@ -606,6 +616,160 @@ class IngestController extends Notifier<IngestState> {
     } catch (e, st) {
       AppLogger.error('Ingest', 'Local caption import failed', e, st);
       state = state.copyWith(errorMessage: 'Could not read captions file: $e');
+    }
+  }
+
+  /// Resets ingest state cleanly when starting a new project or finishing export.
+  Future<void> reset() async {
+    await _downloadSub?.cancel();
+    _downloadSub = null;
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    state = const IngestState();
+  }
+
+  /// Lazily resolves a streamable `previewUrl` if not yet fetched.
+  Future<String?> ensurePreviewUrl() async {
+    final video = state.selectedVideo;
+    if (video == null || video.channelId == 'local') {
+      return null;
+    }
+    if (state.previewUrl != null && state.previewUrl!.isNotEmpty) {
+      return state.previewUrl;
+    }
+    try {
+      final url = await ref
+          .read(youtubeSourceProvider)
+          .resolvePreviewUrl(video.videoId);
+      if (ref.mounted && url != null && url.isNotEmpty) {
+        state = state.copyWith(previewUrl: url);
+      }
+      return url;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Cancels any active silent source preparation for export.
+  void cancelSourcePreparation() {
+    _cancelToken?.cancel();
+  }
+
+  /// Ensures a local playable source MP4 exists for FFmpeg rendering, fetching
+  /// it silently via [YouTubeSource.downloadVideoStream] if not yet cached.
+  Future<String?> prepareSourceForExport({
+    required void Function(double fraction) onProgress,
+  }) async {
+    final video = state.selectedVideo;
+    if (video == null) {
+      return null;
+    }
+
+    final existingPath = state.downloadedFilePath;
+    if (existingPath != null && existingPath.isNotEmpty) {
+      onProgress(1.0);
+      return existingPath;
+    }
+
+    if (video.channelId == 'local') {
+      return null;
+    }
+
+    final dir = await ref.read(ingestDirectoryResolverProvider)();
+    final storage = ref.read(mediaStorageManagerProvider);
+    final cached = await storage.findCachedSource(
+      mediaDir: dir,
+      videoId: video.videoId,
+    );
+    if (cached != null) {
+      state = state.copyWith(
+        downloadStage: DownloadStage.completed,
+        downloadedFilePath: cached.path,
+        isCachedDownload: true,
+        cachedSizeBytes: cached.sizeBytes,
+      );
+      onProgress(1.0);
+      return cached.path;
+    }
+
+    await storage.pruneOldSources(
+      mediaDir: dir,
+      keepVideoId: video.videoId,
+      maxCachedSources: 1,
+    );
+
+    await _downloadSub?.cancel();
+    _downloadSub = null;
+    final token = IngestCancelToken();
+    _cancelToken = token;
+
+    final maxHeight =
+        ref.read(entitlementProvider).value?.data.limits.maxResolution ?? 720;
+    final destPath = '$dir/${video.videoId}.mp4';
+
+    final stream = ref
+        .read(youtubeSourceProvider)
+        .downloadVideoStream(
+          videoId: video.videoId,
+          destinationPath: destPath,
+          maxHeight: maxHeight,
+          cancelToken: token,
+        );
+
+    String? completedPath;
+    await for (final event in stream) {
+      if (token.isCancelled) {
+        throw const IngestFailure(
+          kind: IngestFailureKind.cancelled,
+          userMessage: 'Export cancelled.',
+        );
+      }
+      final frac = (event.fraction ?? 0.0).clamp(0.0, 1.0);
+      onProgress(frac);
+      if (event.isComplete) {
+        completedPath = event.outputPath;
+      }
+    }
+
+    final finalPath = completedPath ?? destPath;
+    await storage.pruneOldSources(
+      mediaDir: dir,
+      keepVideoId: video.videoId,
+      maxCachedSources: 1,
+    );
+    if (ref.mounted) {
+      state = state.copyWith(
+        downloadStage: DownloadStage.completed,
+        downloadedFilePath: finalPath,
+        isCachedDownload: false,
+      );
+    }
+    onProgress(1.0);
+    return finalPath;
+  }
+
+  void clearCachedDownloadStateIfDeleted(String deletedPath) {
+    if (state.downloadedFilePath == deletedPath) {
+      state = state.copyWith(
+        downloadStage: DownloadStage.idle,
+        clearDownloadedFilePath: true,
+        isCachedDownload: false,
+        clearCachedSizeBytes: true,
+        clearProgress: true,
+      );
+    }
+  }
+
+  void clearAllCachedDownloadState() {
+    if (state.downloadedFilePath != null &&
+        state.selectedVideo?.channelId != 'local') {
+      state = state.copyWith(
+        downloadStage: DownloadStage.idle,
+        clearDownloadedFilePath: true,
+        isCachedDownload: false,
+        clearCachedSizeBytes: true,
+        clearProgress: true,
+      );
     }
   }
 

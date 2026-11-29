@@ -50,11 +50,21 @@ class CachedSourceInfo {
     required this.path,
     required this.sizeBytes,
     required this.modifiedAt,
+    this.videoId = '',
+    this.fileName = '',
+    this.title = '',
+    this.channelName = '',
+    this.isPartial = false,
   });
 
   final String path;
   final int sizeBytes;
   final DateTime modifiedAt;
+  final String videoId;
+  final String fileName;
+  final String title;
+  final String channelName;
+  final bool isPartial;
 }
 
 /// Metadata for a saved vertical reel rendered on device.
@@ -110,6 +120,12 @@ abstract class MediaStorageManager {
     required String videoId,
   });
 
+  Future<List<CachedSourceInfo>> listCachedSources({required String mediaDir});
+
+  Future<void> deleteCachedSourceFile(String path);
+
+  Future<int> clearAllCachedSources({required String mediaDir});
+
   Future<void> deleteSourceFiles({
     required String mediaDir,
     required String videoId,
@@ -125,6 +141,8 @@ abstract class MediaStorageManager {
   Future<List<VideoProjectGroup>> listVideoProjects({required String mediaDir});
 
   Future<void> deleteSavedReel(String path);
+
+  Future<int> deleteAllSavedReels({required String mediaDir});
 
   Future<void> deleteProject({
     required String mediaDir,
@@ -234,6 +252,117 @@ class DeviceMediaStorageManager implements MediaStorageManager {
   }
 
   @override
+  Future<List<CachedSourceInfo>> listCachedSources({
+    required String mediaDir,
+  }) async {
+    final dir = Directory(mediaDir);
+    if (!dir.existsSync()) {
+      return const [];
+    }
+    final metaById = _loadProjectMetaMap(dir);
+    final items = <CachedSourceInfo>[];
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is! File) {
+        continue;
+      }
+      final name = _basename(entity.path);
+      final isReel = name.startsWith('reel_') && name.endsWith('.mp4');
+      final isRenderTmp = name.endsWith('.part.mp4');
+      if (isReel || isRenderTmp) {
+        continue;
+      }
+      final isFullMp4 = name.endsWith('.mp4');
+      final isPart = name.endsWith('.mp4.part');
+      if (!isFullMp4 && !isPart) {
+        continue;
+      }
+      final stat = entity.statSync();
+      if (stat.size <= 0) {
+        continue;
+      }
+      final videoId = isPart
+          ? name.substring(0, name.length - '.mp4.part'.length)
+          : name.substring(0, name.length - '.mp4'.length);
+      final meta = metaById[videoId];
+      items.add(
+        CachedSourceInfo(
+          path: entity.path,
+          sizeBytes: stat.size,
+          modifiedAt: stat.modified,
+          videoId: videoId,
+          fileName: name,
+          title: meta?.title ?? '',
+          channelName: meta?.channelName ?? '',
+          isPartial: isPart,
+        ),
+      );
+    }
+    items.sort((a, b) => b.modifiedAt.compareTo(a.modifiedAt));
+    return items;
+  }
+
+  @override
+  Future<void> deleteCachedSourceFile(String path) async {
+    _tryDeleteSync(File(path));
+    if (path.endsWith('.mp4')) {
+      _tryDeleteSync(File('$path.part'));
+      for (var i = 0; i < 8; i++) {
+        _tryDeleteSync(File('$path.part.$i'));
+      }
+    }
+  }
+
+  @override
+  Future<int> clearAllCachedSources({required String mediaDir}) async {
+    final dir = Directory(mediaDir);
+    if (!dir.existsSync()) {
+      return 0;
+    }
+    final sources = await listCachedSources(mediaDir: mediaDir);
+    var deleted = 0;
+    for (final source in sources) {
+      await deleteCachedSourceFile(source.path);
+      deleted++;
+    }
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is File) {
+        final name = _basename(entity.path);
+        if (name.endsWith('.captions.ass') || name.endsWith('.part.mp4')) {
+          _tryDeleteSync(entity);
+          deleted++;
+        }
+      }
+    }
+    return deleted;
+  }
+
+  Map<String, ProjectMetadata> _loadProjectMetaMap(Directory dir) {
+    final metaById = <String, ProjectMetadata>{};
+    if (!dir.existsSync()) {
+      return metaById;
+    }
+    for (final entity in dir.listSync(followLinks: false)) {
+      if (entity is! File) {
+        continue;
+      }
+      final name = _basename(entity.path);
+      if (name.startsWith('project_') && name.endsWith('.json')) {
+        try {
+          final parsed = ProjectMetadata.fromJson(
+            jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>,
+          );
+          if (parsed.videoId.isNotEmpty) {
+            metaById[parsed.videoId] = parsed;
+          }
+        } catch (_) {
+          // Ignore corrupt sidecar files gracefully.
+        }
+      }
+    }
+    return metaById;
+  }
+
+  @override
   Future<List<VideoProjectGroup>> listVideoProjects({
     required String mediaDir,
   }) async {
@@ -242,28 +371,7 @@ class DeviceMediaStorageManager implements MediaStorageManager {
       return const [];
     }
 
-    final metaById = <String, ProjectMetadata>{};
-    final dir = Directory(mediaDir);
-    if (dir.existsSync()) {
-      for (final entity in dir.listSync(followLinks: false)) {
-        if (entity is! File) {
-          continue;
-        }
-        final name = _basename(entity.path);
-        if (name.startsWith('project_') && name.endsWith('.json')) {
-          try {
-            final parsed = ProjectMetadata.fromJson(
-              jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>,
-            );
-            if (parsed.videoId.isNotEmpty) {
-              metaById[parsed.videoId] = parsed;
-            }
-          } catch (_) {
-            // Ignore corrupt sidecar files gracefully.
-          }
-        }
-      }
-    }
+    final metaById = _loadProjectMetaMap(Directory(mediaDir));
 
     final grouped = <String, List<SavedReelInfo>>{};
     for (final reel in reels) {
@@ -304,6 +412,17 @@ class DeviceMediaStorageManager implements MediaStorageManager {
     if (file.existsSync()) {
       file.deleteSync();
     }
+  }
+
+  @override
+  Future<int> deleteAllSavedReels({required String mediaDir}) async {
+    final reels = await listSavedReels(mediaDir: mediaDir);
+    var deleted = 0;
+    for (final reel in reels) {
+      _tryDeleteSync(File(reel.path));
+      deleted++;
+    }
+    return deleted;
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/interfaces/video_renderer.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/widgets/pipeline_progress_card.dart';
 import '../../core/widgets/quota_status_badge.dart';
 import '../ingest/ingest_controller.dart';
 import '../settings/studio_defaults_sheet.dart';
@@ -22,6 +23,20 @@ class TrimRenderScreen extends ConsumerStatefulWidget {
 class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
   _EditorTab _activeTab = _EditorTab.trim;
   bool _showRenderedOnStage = true;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      final ingest = ref.read(ingestControllerProvider);
+      if (ingest.downloadedFilePath == null &&
+          ingest.previewUrl == null &&
+          ingest.selectedVideo != null) {
+        ref.read(ingestControllerProvider.notifier).ensurePreviewUrl();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +103,7 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                 children: [
                   _StudioStageViewport(
                     sourceFilePath: ingest.downloadedFilePath,
+                    sourceNetworkUrl: ingest.previewUrl,
                     renderedFilePath: state.outputPath,
                     showRendered: playingRenderedStage,
                     hasRenderedOutput: hasRenderedOutput,
@@ -422,7 +438,7 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                     )
                   else
                     StudioDefaultsSummaryCard(
-                      title: 'Reel Presets',
+                      title: 'Reel Settings',
                       enabled: !isRendering,
                       onChanged: controller.syncStudioDefaults,
                     ),
@@ -463,6 +479,21 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                       ),
                     ),
                   ],
+                  if (isRendering) ...[
+                    const SizedBox(height: 14),
+                    PipelineProgressCard(
+                      title: 'Generating ${targetHeight}p Reel',
+                      steps: const [
+                        'Prepare source video',
+                        'Prepare captions & export pass',
+                        'Render 9:16 vertical reel',
+                        'Finalize & save reel',
+                      ],
+                      activeStepIndex: state.renderStepIndex,
+                      progress: state.progress,
+                      statusDetail: state.stageLabel,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -494,21 +525,13 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
                     ),
                   ),
                 ),
-              if (isRendering) ...[
-                LinearProgressIndicator(value: state.progress),
-                const SizedBox(height: 6),
-                Text(
-                  '${state.stageLabel} (${(state.progress * 100).round()}%)',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
+              if (isRendering)
                 OutlinedButton.icon(
                   onPressed: controller.cancelRender,
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: const Text('Cancel Render'),
-                ),
-              ] else if (hasRenderedOutput) ...[
+                )
+              else if (hasRenderedOutput) ...[
                 Row(
                   children: [
                     Expanded(
@@ -558,6 +581,7 @@ class _TrimRenderScreenState extends ConsumerState<TrimRenderScreen> {
 class _StudioStageViewport extends StatelessWidget {
   const _StudioStageViewport({
     required this.sourceFilePath,
+    required this.sourceNetworkUrl,
     required this.renderedFilePath,
     required this.showRendered,
     required this.hasRenderedOutput,
@@ -574,6 +598,7 @@ class _StudioStageViewport extends StatelessWidget {
   });
 
   final String? sourceFilePath;
+  final String? sourceNetworkUrl;
   final String? renderedFilePath;
   final bool showRendered;
   final bool hasRenderedOutput;
@@ -593,6 +618,9 @@ class _StudioStageViewport extends StatelessWidget {
     final theme = Theme.of(context);
     final activeFile = showRendered ? renderedFilePath : sourceFilePath;
     final hasFile = activeFile != null && activeFile.isNotEmpty;
+    final activeNetUrl = !showRendered && !hasFile ? sourceNetworkUrl : null;
+    final hasPlayable =
+        hasFile || (activeNetUrl != null && activeNetUrl.isNotEmpty);
 
     return Container(
       decoration: BoxDecoration(
@@ -641,131 +669,124 @@ class _StudioStageViewport extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 240,
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: 9 / 16,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF14121D),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.45),
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: const Color(0xFF14121D),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: theme.colorScheme.primary.withValues(alpha: 0.45),
+              ),
+            ),
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasPlayable)
+                  Theme(
+                    data: Theme.of(context).copyWith(
+                      brightness: Brightness.dark,
+                      iconTheme: const IconThemeData(color: Colors.white),
+                      textTheme: Theme.of(context).textTheme.apply(
+                        bodyColor: Colors.white70,
+                        displayColor: Colors.white,
+                      ),
                     ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hasFile)
-                        ClipVideoPlayer(
-                          key: ValueKey(
-                            showRendered
-                                ? 'out:$activeFile'
-                                : 'src:$activeFile',
+                    child: ClipVideoPlayer(
+                      key: ValueKey(
+                        showRendered
+                            ? 'out:$activeFile'
+                            : 'src:${activeFile ?? activeNetUrl}',
+                      ),
+                      filePath: hasFile ? activeFile : null,
+                      networkUrl: activeNetUrl,
+                      trimStart: showRendered ? null : trimStart,
+                      trimEnd: showRendered ? null : trimEnd,
+                      targetAspectRatio: showRendered ? 9 / 16 : null,
+                      maxHeight: 205,
+                      autoPlay: showRendered,
+                      onDurationResolved: showRendered
+                          ? null
+                          : onDurationResolved,
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 150,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.movie_creation_outlined,
+                            size: 32,
+                            color: Colors.white.withValues(alpha: 0.65),
                           ),
-                          filePath: activeFile,
-                          trimStart: showRendered ? null : trimStart,
-                          trimEnd: showRendered ? null : trimEnd,
-                          targetAspectRatio: 9 / 16,
-                          maxHeight: 240,
-                          autoPlay: showRendered,
-                          onDurationResolved: showRendered
-                              ? null
-                              : onDurationResolved,
-                        )
-                      else
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.movie_creation_outlined,
-                                size: 32,
-                                color: Colors.white.withValues(alpha: 0.65),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                '9:16 Stage',
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  color: Colors.white70,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (!showRendered)
-                        IgnorePointer(
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (captionsEnabled &&
-                                      captionPreviewText.isNotEmpty) ...[
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: captionBackgroundColor(
-                                          captionBackground,
-                                          captionStyle,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        captionPreviewText,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: captionTextColor(captionColor),
-                                          fontSize: 10,
-                                          fontWeight:
-                                              captionStyle ==
-                                                  CaptionStyle.minimalClean
-                                              ? FontWeight.normal
-                                              : FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                  ],
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xCC101018),
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: Colors.white24),
-                                    ),
-                                    child: Text(
-                                      'Credit: $channelName',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '9:16 Stage',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: Colors.white70,
                             ),
                           ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                if (!showRendered) ...[
+                  const SizedBox(height: 6),
+                  if (captionsEnabled && captionPreviewText.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: captionBackgroundColor(
+                          captionBackground,
+                          captionStyle,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        captionPreviewText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: captionTextColor(captionColor),
+                          fontSize: 11,
+                          fontWeight: captionStyle == CaptionStyle.minimalClean
+                              ? FontWeight.normal
+                              : FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC101018),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Text(
+                      'Credit: $channelName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],

@@ -25,18 +25,8 @@ async def get_remote_config(
     default_model, catalog_models = settings.load_slm_models()
     return ConfigResponse(
         tiers={
-            "free": TierLimitsSchema(
-                tier="free",
-                daily_render_limit=free_limits.daily_render_limit,
-                max_resolution=free_limits.max_resolution,
-                slm_unlocked=free_limits.slm_unlocked,
-            ),
-            "pro": TierLimitsSchema(
-                tier="pro",
-                daily_render_limit=pro_limits.daily_render_limit,
-                max_resolution=pro_limits.max_resolution,
-                slm_unlocked=pro_limits.slm_unlocked,
-            ),
+            "free": TierLimitsSchema.from_tier_limits(free_limits),
+            "pro": TierLimitsSchema.from_tier_limits(pro_limits),
         },
         slm_model=SlmModelConfigSchema(**default_model),
         slm_models=[SlmModelConfigSchema(**m) for m in catalog_models],

@@ -229,9 +229,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Select 30s clip length and apply custom hook "tariff"
+      // Pre-scan toggle & CTA are presented before recommendations populate.
+      expect(find.text('Find Best Clips'), findsOneWidget);
+      expect(container.read(highlightsControllerProvider).candidates, isEmpty);
+
+      // Select 30s clip length, enter custom hook "tariff", then tap Find Best Clips
       await tester.enterText(find.byType(TextField), 'tariff');
       await tester.tap(find.text('30s'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Find Best Clips'));
+      await tester.tap(find.text('Find Best Clips'));
       await tester.pumpAndSettle();
 
       final st = container.read(highlightsControllerProvider);
@@ -240,6 +247,25 @@ void main() {
       expect(st.candidates, isNotEmpty);
       expect(st.candidates.first.duration.inSeconds, inInclusiveRange(20, 35));
       expect(st.candidates.first.reason, contains('tariff'));
+
+      // Switching to a new video immediately clears old recommendations.
+      container
+          .read(ingestControllerProvider.notifier)
+          .state = const IngestState(
+        selectedVideo: SourceVideoMetadata(
+          videoId: 'vid-second',
+          title: 'Second Video',
+          channelName: 'Host2',
+          duration: Duration(minutes: 2),
+          license: VideoLicense.unknown,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(highlightsControllerProvider).candidates, isEmpty);
+      expect(
+        container.read(highlightsControllerProvider).hasScannedCurrentVideo,
+        isFalse,
+      );
     },
   );
 

@@ -98,6 +98,7 @@ class _NativeClipVideoPlayer extends StatefulWidget {
     this.maxHeight = 220,
     this.autoPlay = false,
     this.onDurationResolved,
+    this.allowExpand = true,
   });
 
   final String? filePath;
@@ -108,16 +109,21 @@ class _NativeClipVideoPlayer extends StatefulWidget {
   final double maxHeight;
   final bool autoPlay;
   final ValueChanged<Duration>? onDurationResolved;
+  final bool allowExpand;
 
   @override
   State<_NativeClipVideoPlayer> createState() => _NativeClipVideoPlayerState();
 }
 
 class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
+  static const _speeds = <double>[1.0, 1.25, 1.5, 2.0];
+
   VideoPlayerController? _controller;
   bool _initialized = false;
   String? _error;
   bool _notifiedDuration = false;
+  bool _isMuted = false;
+  int _speedIndex = 0;
 
   bool get _isFlutterTest {
     try {
@@ -189,6 +195,9 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
         widget.onDurationResolved?.call(dur);
       }
 
+      await next.setVolume(_isMuted ? 0.0 : 1.0);
+      await next.setPlaybackSpeed(_speeds[_speedIndex]);
+
       if (widget.trimStart != null && widget.trimStart! > Duration.zero) {
         await next.seekTo(widget.trimStart!);
       }
@@ -232,6 +241,117 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
       controller.seekTo(widget.trimStart!);
     }
     setState(() {});
+  }
+
+  ({int startMs, int endMs, bool hasTrim}) _effectiveRangeMs(
+    Duration duration,
+  ) {
+    final totalMs = duration.inMilliseconds;
+    final safeMax = totalMs > 0 ? totalMs : 1;
+    final tStart = widget.trimStart;
+    final tEnd = widget.trimEnd;
+    if (tStart != null && tEnd != null && tEnd > tStart) {
+      final startMs = tStart.inMilliseconds.clamp(0, safeMax);
+      final endMs = tEnd.inMilliseconds.clamp(startMs + 1, safeMax);
+      return (startMs: startMs, endMs: endMs, hasTrim: true);
+    }
+    return (startMs: 0, endMs: safeMax, hasTrim: false);
+  }
+
+  void _togglePlayPause() {
+    final controller = _controller;
+    if (controller == null) return;
+    if (controller.value.isPlaying) {
+      controller.pause();
+    } else {
+      if (widget.trimStart != null &&
+          widget.trimEnd != null &&
+          (controller.value.position < widget.trimStart! ||
+              controller.value.position >= widget.trimEnd!)) {
+        controller.seekTo(widget.trimStart!);
+      }
+      controller.play();
+    }
+    setState(() {});
+  }
+
+  void _skipBy(Duration delta) {
+    final controller = _controller;
+    if (controller == null) return;
+    final range = _effectiveRangeMs(controller.value.duration);
+    final nextMs = (controller.value.position + delta).inMilliseconds.clamp(
+      range.startMs,
+      range.endMs,
+    );
+    controller.seekTo(Duration(milliseconds: nextMs));
+  }
+
+  void _toggleMute() {
+    final controller = _controller;
+    if (controller == null) return;
+    _isMuted = !_isMuted;
+    controller.setVolume(_isMuted ? 0.0 : 1.0);
+    setState(() {});
+  }
+
+  void _cycleSpeed() {
+    final controller = _controller;
+    if (controller == null) return;
+    _speedIndex = (_speedIndex + 1) % _speeds.length;
+    controller.setPlaybackSpeed(_speeds[_speedIndex]);
+    setState(() {});
+  }
+
+  Future<void> _openExpandedPlayer() async {
+    final controller = _controller;
+    if (controller != null && controller.value.isPlaying) {
+      await controller.pause();
+      if (mounted) setState(() {});
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.all(12),
+        backgroundColor: const Color(0xFF0E0D16),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    'Video Preview',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                  ),
+                ],
+              ),
+              _NativeClipVideoPlayer(
+                filePath: widget.filePath,
+                networkUrl: widget.networkUrl,
+                trimStart: widget.trimStart,
+                trimEnd: widget.trimEnd,
+                targetAspectRatio: widget.targetAspectRatio,
+                maxHeight: 420,
+                autoPlay: true,
+                allowExpand: false,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _disposeController() {
@@ -299,14 +419,18 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
     final ratio =
         widget.targetAspectRatio ??
         (rawRatio > 0 && rawRatio.isFinite ? rawRatio : 16 / 9);
-    final totalMs = controller.value.duration.inMilliseconds;
+    final range = _effectiveRangeMs(controller.value.duration);
     final posMs = controller.value.position.inMilliseconds.clamp(
-      0,
-      totalMs > 0 ? totalMs : 1,
+      range.startMs,
+      range.endMs,
     );
+    final relPos = Duration(milliseconds: posMs - range.startMs);
+    final relTotal = Duration(milliseconds: range.endMs - range.startMs);
+    final speedLabel = '${_speeds[_speedIndex]}x'.replaceAll('.0x', 'x');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
@@ -320,42 +444,39 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
                   alignment: Alignment.center,
                   children: [
                     VideoPlayer(controller),
-                    Positioned.fill(
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          onTap: () {
-                            if (controller.value.isPlaying) {
-                              controller.pause();
-                            } else {
-                              if (widget.trimStart != null &&
-                                  widget.trimEnd != null &&
-                                  (controller.value.position <
-                                          widget.trimStart! ||
-                                      controller.value.position >=
-                                          widget.trimEnd!)) {
-                                controller.seekTo(widget.trimStart!);
-                              }
-                              controller.play();
-                            }
-                            setState(() {});
-                          },
-                          child: AnimatedOpacity(
-                            opacity: controller.value.isPlaying ? 0.0 : 1.0,
-                            duration: const Duration(milliseconds: 180),
-                            child: Center(
-                              child: CircleAvatar(
-                                radius: 24,
-                                backgroundColor: Colors.black54,
-                                child: Icon(
-                                  controller.value.isPlaying
-                                      ? Icons.pause
-                                      : Icons.play_arrow,
-                                  color: Colors.white,
-                                  size: 30,
-                                ),
-                              ),
-                            ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onDoubleTap: () =>
+                                _skipBy(const Duration(seconds: -5)),
+                            onTap: _togglePlayPause,
+                          ),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onDoubleTap: () =>
+                                _skipBy(const Duration(seconds: 5)),
+                            onTap: _togglePlayPause,
+                          ),
+                        ),
+                      ],
+                    ),
+                    IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: controller.value.isPlaying ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        child: CircleAvatar(
+                          radius: 24,
+                          backgroundColor: Colors.black54,
+                          child: Icon(
+                            controller.value.isPlaying
+                                ? Icons.pause
+                                : Icons.play_arrow,
+                            color: Colors.white,
+                            size: 30,
                           ),
                         ),
                       ),
@@ -369,41 +490,99 @@ class _NativeClipVideoPlayerState extends State<_NativeClipVideoPlayer> {
         const SizedBox(height: 4),
         Row(
           children: [
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: controller.value.isPlaying ? 'Pause' : 'Play',
-              onPressed: () {
-                if (controller.value.isPlaying) {
-                  controller.pause();
-                } else {
-                  if (widget.trimStart != null &&
-                      widget.trimEnd != null &&
-                      (controller.value.position < widget.trimStart! ||
-                          controller.value.position >= widget.trimEnd!)) {
-                    controller.seekTo(widget.trimStart!);
-                  }
-                  controller.play();
-                }
-                setState(() {});
-              },
-              icon: Icon(
-                controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
-              ),
-            ),
             Expanded(
-              child: Slider(
-                value: posMs.toDouble(),
-                min: 0,
-                max: (totalMs > 0 ? totalMs : 1).toDouble(),
-                onChanged: totalMs > 0
-                    ? (v) =>
-                          controller.seekTo(Duration(milliseconds: v.round()))
-                    : null,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 6,
+                  ),
+                ),
+                child: Slider(
+                  value: posMs.toDouble(),
+                  min: range.startMs.toDouble(),
+                  max: range.endMs > range.startMs
+                      ? range.endMs.toDouble()
+                      : (range.startMs + 1).toDouble(),
+                  onChanged: range.endMs > range.startMs
+                      ? (v) =>
+                            controller.seekTo(Duration(milliseconds: v.round()))
+                      : null,
+                ),
               ),
             ),
             Text(
-              '${_fmt(controller.value.position)} / ${_fmt(controller.value.duration)}',
+              '${_fmt(relPos)} / ${_fmt(relTotal)}',
               style: theme.textTheme.labelSmall,
+            ),
+          ],
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Rewind 5s',
+                  onPressed: () => _skipBy(const Duration(seconds: -5)),
+                  icon: const Icon(Icons.replay_5, size: 20),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: controller.value.isPlaying ? 'Pause' : 'Play',
+                  onPressed: _togglePlayPause,
+                  icon: Icon(
+                    controller.value.isPlaying ? Icons.pause : Icons.play_arrow,
+                    size: 22,
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Forward 5s',
+                  onPressed: () => _skipBy(const Duration(seconds: 5)),
+                  icon: const Icon(Icons.forward_5, size: 20),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(36, 30),
+                  ),
+                  onPressed: _cycleSpeed,
+                  child: Text(
+                    speedLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: _isMuted ? 'Unmute' : 'Mute',
+                  onPressed: _toggleMute,
+                  icon: Icon(
+                    _isMuted
+                        ? Icons.volume_off_outlined
+                        : Icons.volume_up_outlined,
+                    size: 20,
+                  ),
+                ),
+                if (widget.allowExpand)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Fullscreen',
+                    onPressed: _openExpandedPlayer,
+                    icon: const Icon(Icons.fullscreen, size: 20),
+                  ),
+              ],
             ),
           ],
         ),

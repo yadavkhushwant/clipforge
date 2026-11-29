@@ -1,6 +1,8 @@
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from pathlib import Path
 
 import jwt
 import pytest
@@ -15,20 +17,46 @@ from app.main import create_app
 
 
 @pytest.fixture
-def test_settings() -> Settings:
+def test_settings(tmp_path: Path) -> Settings:
+    plans_file = tmp_path / "plans.json"
+    plans_file.write_text(
+        json.dumps(
+            {
+                "plans": [
+                    {
+                        "tier": "free",
+                        "name": "Free",
+                        "description": "Free test plan",
+                        "daily_render_limit": 3,
+                        "max_resolution": 720,
+                        "slm_unlocked": False,
+                        "features": ["3 daily exports", "720p HD vertical reels"],
+                        "is_active": True,
+                    },
+                    {
+                        "tier": "pro",
+                        "name": "Pro",
+                        "description": "Pro test plan",
+                        "daily_render_limit": 25,
+                        "max_resolution": 1080,
+                        "slm_unlocked": True,
+                        "features": ["25 daily exports", "1080p Full HD reels"],
+                        "is_active": True,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     return Settings(
         app_env="test",
         supabase_jwt_secret="test-supabase-jwt-secret-minimum-32-bytes",
         supabase_jwt_audience="authenticated",
+        supabase_database_url="postgresql+asyncpg://test:test@localhost:5432/clipforge_test",
         entitlement_token_secret="test-entitlement-signing-secret-32-bytes",
         entitlement_token_ttl_seconds=600,
         revenuecat_webhook_auth_token="test-rc-webhook-secret",
-        free_daily_render_limit=3,
-        free_max_resolution=720,
-        free_slm_unlocked=False,
-        pro_daily_render_limit=25,
-        pro_max_resolution=1080,
-        pro_slm_unlocked=True,
+        plans_json_path=str(plans_file),
         quota_reservation_ttl_seconds=300,
     )
 
