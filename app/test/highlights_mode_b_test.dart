@@ -820,9 +820,17 @@ Here is the JSON:
     'HighlightsController defaults to HighlightMode.slm when SLM is unlocked and secondary model is installed',
     () async {
       final tempDir = Directory.systemTemp.createTempSync('clipforge_def_slm_');
-      addTearDown(() {
-        if (tempDir.existsSync()) {
-          tempDir.deleteSync(recursive: true);
+      addTearDown(() async {
+        for (var i = 0; i < 5; i++) {
+          if (!tempDir.existsSync()) {
+            return;
+          }
+          try {
+            tempDir.deleteSync(recursive: true);
+            return;
+          } on FileSystemException {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
         }
       });
 
